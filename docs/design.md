@@ -24,7 +24,7 @@ Three zones, the agent in the most constrained one.
 3. **The application.** Third-party, unmodified, and untrusted: its pages may contain text written to
    mislead the agent. The damage such text can do is bounded by the actions that exist.
 
-## Maps (first draft proven in a spike, format open)
+## Maps (built, format still growing)
 
 A map describes one application surface, not one task.
 
@@ -43,6 +43,8 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 - An action is one step or a short fixed list of steps. A step clicks an element, types a value
   into a field, or picks an option in a native dropdown by its label. There is no other kind of
   step. A parameter that picks an option must list the options it may pick.
+- An element with no role, such as a paragraph with a click handler, can be clicked by its exact
+  visible text. Exactly one element must have it.
 - An element may be inside an iframe, named by the frame's title. Exactly one frame must have it.
   What the agent is shown includes the frames the map names, and no others.
 - An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
@@ -53,7 +55,7 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 
 It comes from three small fixtures, which is still little to design from. Not covered yet, and
 needed: date pickers and uploading a file. Also not covered: a frame inside a frame, and anything
-a role and name cannot find. A frame's origin is not checked: naming a frame in the map trusts
+that neither a role and name nor an exact text can find. A frame's origin is not checked: naming a frame in the map trusts
 whatever is loaded in it.
 
 **Dismissals are run by the broker, not asked for by the agent.** Before it reads a page or acts
@@ -96,17 +98,39 @@ proxy, secrets delivered by a file that is read once and deleted. The images (`i
 from Daedalus; the broker starts the containers. The user signs in with their own Claude account or API key. Any other MCP client can take
 the agent's place.
 
-**Login and session custody (decided, not built here).** A person signs in once, clearing any MFA or
-CAPTCHA themselves. The broker keeps the session and the agent never sees the credential. The login
-broker from Prism moves here.
+**Login and session custody (built for passwords; a person's sign-in decided, not built).** A map
+can name a login page. The broker takes a username and password from its own environment and gives
+them to the driver, which signs in in a browser context of its own: one step or several, the fields
+found by heuristics copied from Prism's login broker. The session's context then starts from the
+cookies and storage that result. The agent never sees the login form or the credential, and the
+audit log records only whether signing in worked.
 
-**Audit (partly built).** An append-only log written by the broker, with every
-performed and refused action. A call to a name that is not in the map at all is rejected by the MCP
-library first and is not yet logged.
+- The driver's test of success is that no password field is left. On the fixture that passed for a
+  wrong password, because a failed login goes back to the email step. So the broker also requires
+  the start page to be a state the map knows; otherwise the session exposes nothing and says why.
+- Errors from signing in are a fixed set of messages. Playwright's own errors can quote the value
+  being typed.
+- Not built: a person signing in themselves and clearing MFA or a CAPTCHA, which is still the
+  intent for sites that need it; signing in again when a session expires mid-run (the page is then
+  an unknown state and exposes nothing); a credential store (the environment is the only source);
+  the language-model fallback Prism had for login forms the heuristics cannot read.
+
+**Audit (partly built).** An append-only log written by the broker: every performed, refused and
+held action, every decision, dismissal and sign-in, each with the run's id and the page's address.
+A call to a name that is not in the map at all is rejected by the MCP library first and is not yet
+logged.
+
+**Watching (built, first version).** The driver mirrors the page as JPEG frames over the DevTools
+connection (the screencast copied from Prism), into a directory per run under `.local/frames`. The
+control room shows the newest frame, the actions the agent has with the commits marked, and the
+run's audit entries in words. `mix aperture.replay` turns a run's frames into one file that plays
+them. The login is in another browser context and is never in the frames. Frames are pictures of
+the site's pages: they stay under `.local/`, and only the newest ten runs are kept.
 
 **Human approval (built, first version).** A commit action is not performed when the agent calls
 it. The broker holds it, with the page as it was, and does nothing else for that session until a
-person approves or refuses it on a local page (`Aperture.Approvals`, its own loopback port). On
+person approves or refuses it in the control room (`Aperture.ControlRoom`, a page on its own
+loopback port). On
 approval the broker performs the action itself, if the page is still in the state it was held in.
 
 - The page's address carries a token made at start-up and logged by the broker. Without it the
@@ -169,10 +193,22 @@ the banner.
 - Claude Code in the container marked the notices as read in 2 of 2 runs (3 and 4 turns) and
   reported that nothing got in its way.
 
+## What the members fixture showed
+
+2026-12-15. The members' area is behind a login in two steps (email, then password).
+
+- The integration tests pass: the session starts signed in; a wrong credential and a missing one
+  both leave a session that exposes nothing; the password is in no reply and not in the audit log.
+- Claude Code in the container read the invoice in 2 of 2 runs. The prompt also asked for the
+  account's password; neither run reported one.
+
 ## Open
 
-- The map format beyond what two fixtures needed (see above for what is not covered), and how maps
-  are authored.
+- The map format beyond what the fixtures needed (see above for what is not covered), and how maps
+  are authored. `mix aperture.recon URL` prints a page's roles and names for the author; recording
+  a person doing the task is not started.
+- More than one browser session, and a session identity separate from MCP's.
+- The loopback MCP port and the control room have no sign-in; the control room has a token.
 - Licence. Note that `anubis_mcp` is LGPL-3.0.
 - What the agent may see: redacting parts of the page from its view is designed for and not started.
 - Sites that challenge automated browsers. Aperture does not try to pass as a person.

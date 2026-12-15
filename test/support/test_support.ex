@@ -82,12 +82,20 @@ defmodule Aperture.TestSupport do
   end
 
   @doc """
-  Waits for an action to be held, then approves or refuses it through the approval page, as a
+  Waits for an action to be held, then approves or refuses it through the control room, as a
   person would. Returns the held action. `after_ms` is how long the person takes.
   """
   def decide_when_held(decision, after_ms \\ 0, tries \\ 200)
       when decision in [:approve, :refuse] do
-    case Aperture.Session.held() do
+    # The session may be starting, or starting again: that is "nothing held yet".
+    held =
+      try do
+        Aperture.Session.held()
+      catch
+        :exit, _ -> nil
+      end
+
+    case held do
       nil when tries > 0 ->
         Process.sleep(100)
         decide_when_held(decision, after_ms, tries - 1)
@@ -97,17 +105,17 @@ defmodule Aperture.TestSupport do
 
       held ->
         Process.sleep(after_ms)
-        303 = approvals_post(%{t: Aperture.Approvals.token(), id: held.id, decision: decision})
+        303 = control_post(%{t: Aperture.ControlRoom.token(), id: held.id, decision: decision})
         held
     end
   end
 
-  @doc "POSTs a form to the approval page; returns the status."
-  def approvals_post(form) do
+  @doc "POSTs a form to the control room; returns the status."
+  def control_post(form) do
     {:ok, resp} =
       Finch.build(
         :post,
-        "http://127.0.0.1:#{Aperture.Approvals.port()}/decide",
+        "http://127.0.0.1:#{Aperture.ControlRoom.port()}/decide",
         [{"content-type", "application/x-www-form-urlencoded"}],
         URI.encode_query(form)
       )
@@ -116,12 +124,21 @@ defmodule Aperture.TestSupport do
     resp.status
   end
 
-  @doc "GETs the approval page with the token; returns its HTML."
-  def approvals_page do
+  @doc "GETs the control room with the token; returns its HTML."
+  def control_page do
     {:ok, %{status: 200, body: body}} =
-      Finch.build(:get, Aperture.Approvals.url()) |> Finch.request(@finch)
+      Finch.build(:get, Aperture.ControlRoom.url()) |> Finch.request(@finch)
 
     body
+  end
+
+  @doc "GETs the control room's newest frame with the given token; returns {status, body}."
+  def control_frame(token) do
+    {:ok, resp} =
+      Finch.build(:get, "http://127.0.0.1:#{Aperture.ControlRoom.port()}/frame?t=#{token}")
+      |> Finch.request(@finch)
+
+    {resp.status, resp.body}
   end
 
   @doc "The last line of the audit log, decoded."

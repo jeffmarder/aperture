@@ -6,8 +6,8 @@ tools, only the actions a **map** of that application allows in the page's curre
 that is not in the map is not blocked: it does not exist. It is meant to stand alone and may be
 published, so write everything here for publication.
 
-**Status: early.** One browser session, three fixture sites, a small map format, and the
-contained agent. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
+**Status: early.** One browser session, four fixture sites, maps, sign-in, dismissals, approval,
+the control room and the contained agent. No real site yet. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
 come from: [`docs/lineage.md`](docs/lineage.md).
 
 ## The parts
@@ -15,10 +15,12 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 - **The broker** (`lib/aperture/`, Elixir/OTP): the application at the repository root. One
   supervised process per browser session (`Session`). It loads and checks the map (`MapFile`,
   `SiteMap`), checks every call, writes the audit log, serves MCP (`MCP`, `Endpoint`), and starts and
-  contains the agent (`Agent`), and holds commit actions for a person (`Approvals`, a local page on
-  :4750 whose address the broker logs). Planned: login custody.
+  contains the agent (`Agent`), signs in with its own credential (`Credentials`), and holds commit
+  actions for a person (`ControlRoom`, a local page on :4750 whose address the broker logs, which
+  also shows the browser and the run's audit entries).
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
-  resolved command at a time. It holds no policy and is never reachable by the agent.
+  resolved command at a time, signs in when told to, and mirrors the page as frames under
+  `.local/frames`. It holds no policy and is never reachable by the agent.
 - **Maps** (YAML, validated): one per application surface. States, the actions each state exposes,
   how each action finds its element, and which actions are commits.
 - **The contained agent** (`images/`): unmodified Claude Code, headless, in a container whose only
@@ -36,10 +38,13 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 mix deps.get && (cd priv/driver && npm install)
 mix test                 # unit tests; no application, no browser
 mix test --include integration   # also drives the fixtures over MCP with a real browser
-mix run --no-halt        # MCP on 127.0.0.1:4747, the fixtures on :4748, :4749 and :4751
+mix run --no-halt        # MCP on 127.0.0.1:4747, the control room on :4750, the fixtures on :4748, :4749, :4751, :4752
 bin/build-images         # the contained agent's images (rootless podman)
 mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container on the shop; needs .env
-mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk
+mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk (also portal, members)
+mix aperture.recon URL   # for a map's author: a page's roles and names
+mix aperture.replay      # a playable file from the newest run's frames
+(cd priv/driver && node fields.test.mjs)   # the login-field heuristics
 MIX_ENV=prod mix compile --warnings-as-errors   # catches lib/ depending on test/support
 mix hex.audit
 ```
@@ -58,6 +63,8 @@ Don't leave `mix run --no-halt` running: stop what you start.
   script, a free URL). A map that does not validate stops the broker.
 - **Fail closed.** A page that matches no known state exposes nothing. An action whose element is
   missing or ambiguous is refused, never guessed.
+- **The credential stays with the broker.** It goes to the driver for the sign-in and nowhere else:
+  not into a map, a log, the audit log, an error message or anything the agent is shown.
 - **Every attempt is recorded**, refused ones included, by the broker and not by the agent.
 - **Commit actions wait for a person.** Anything that cannot be undone (place, pay, send, delete) is
   marked in the map and held for approval.

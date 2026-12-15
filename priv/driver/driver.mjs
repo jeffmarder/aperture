@@ -3,11 +3,15 @@
 import { chromium } from 'playwright-core';
 import readline from 'node:readline';
 import { signIn } from './login.mjs';
+import { makeScreencast } from './screencast.mjs';
 
 const executablePath = process.env.APERTURE_CHROME || '/usr/bin/google-chrome-stable';
 const browser = await chromium.launch({ executablePath, headless: true });
 let context = await browser.newContext();
 let page = await context.newPage();
+// The broker says where frames go; without that there is no screencast.
+const screencast = process.env.APERTURE_FRAMES_DIR ? makeScreencast(process.env.APERTURE_FRAMES_DIR) : null;
+await screencast?.follow(page).catch((e) => console.error('screencast: ' + e.message));
 
 // Where to look: the page, or the one iframe with this title. null when there is no such frame.
 const root = async (frame) => {
@@ -55,6 +59,10 @@ const observe = async (frames = []) => {
 const ops = {
   async goto({ url }) { await page.goto(url, { waitUntil: 'domcontentloaded' }); },
   async observe() {},
+  // For a map's author: the titles of the page's frames.
+  async frames() {
+    return { titles: (await page.locator('iframe').evaluateAll((els) => els.map((e) => e.title))).filter(Boolean) };
+  },
   // Signs in, in a context of its own, and starts the session's context again with the storage
   // that results. The page the agent works on never shows the login form.
   async login({ url, username, password }) {
@@ -69,6 +77,7 @@ const ops = {
     await context.close().catch(() => {});
     context = await browser.newContext({ storageState: result.session });
     page = await context.newPage();
+    await screencast?.follow(page).catch((e) => console.error('screencast: ' + e.message));
   },
   async count(cmd) {
     const loc = await find(cmd);
@@ -108,4 +117,7 @@ async function handle(line) {
     process.stdout.write(JSON.stringify({ id, ok: false, error: String(e?.message || e) }) + '\n');
   }
 }
-rl.on('close', async () => { await queue; await browser.close().catch(() => {}); process.exit(0); });
+const shutdown = async () => { await browser.close().catch(() => {}); process.exit(0); };
+rl.on('close', async () => { await queue; await shutdown(); });
+// The broker has gone: there is nobody to answer.
+process.stdout.on('error', shutdown);

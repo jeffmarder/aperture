@@ -48,12 +48,12 @@ defmodule Aperture.Integration.DeskTest do
     assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday.", priority: "High"}] =
              Store.get().tickets
 
-    # A commit action is held. A person refuses it on the approval page: nothing is deleted.
+    # A commit action is held. A person refuses it on the control room: nothing is deleted.
     person = Task.async(fn -> decide_when_held(:refuse) end)
     assert {:error, refused} = call(c, "delete_ticket")
     assert refused =~ "a person refused delete_ticket"
     assert %{action: "delete_ticket", from: "ticket"} = Task.await(person)
-    assert %{"decision" => "refuse", "by" => "approval page"} = last_audit()
+    assert %{"decision" => "refuse", "by" => "control room"} = last_audit()
     assert %{deleted: []} = Store.get()
 
     assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
@@ -110,13 +110,19 @@ defmodule Aperture.Integration.DeskTest do
     assert {:ok, %{"held" => _}} = call(c, "look")
 
     held = Aperture.Session.held()
-    assert approvals_post(%{t: "wrong", id: held.id, decision: "approve"}) == 403
-    assert approvals_post(%{id: held.id, decision: "approve"}) == 403
+    assert control_post(%{t: "wrong", id: held.id, decision: "approve"}) == 403
+    assert control_post(%{id: held.id, decision: "approve"}) == 403
     assert %{deleted: []} = Store.get()
 
     # The page shows what is held, escaped. A person approves; the broker does it.
-    assert approvals_page() =~ "delete_ticket"
-    assert approvals_page() =~ "Ticket #2"
+    assert control_page() =~ "Waiting for you: delete_ticket"
+    assert control_page() =~ "Ticket #2"
+    assert control_page() =~ "held for a person"
+    assert control_page() =~ "create_ticket"
+
+    # The control room also shows the browser: the newest frame of the screencast, to the token only.
+    assert {200, <<0xFF, 0xD8, _::binary>>} = control_frame(Aperture.ControlRoom.token())
+    assert {403, _} = control_frame("wrong")
     Application.put_env(:aperture, :hold_wait_ms, 20_000)
     waiting = Task.async(fn -> call(c, "look") end)
     decide_when_held(:approve, 300)

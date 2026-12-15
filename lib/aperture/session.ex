@@ -27,6 +27,9 @@ defmodule Aperture.Session do
   def perform(name, args),
     do: GenServer.call(__MODULE__, {:perform, name, args}, hold_wait_ms() + 60_000)
 
+  @doc "The run's id, the page's state and address, and where its frames are (nil without a screencast)."
+  def info, do: GenServer.call(__MODULE__, :info, 60_000)
+
   @doc "The action waiting for a person, or nil."
   def held, do: GenServer.call(__MODULE__, :held, 60_000)
 
@@ -53,13 +56,15 @@ defmodule Aperture.Session do
 
     node = System.find_executable("node") || raise "node not found"
     script = Application.app_dir(:aperture, "priv/driver/driver.mjs")
+    frames = frames_dir(Process.get(:run))
 
     port =
       Port.open({:spawn_executable, node}, [
         :binary,
         :exit_status,
         {:line, 4_000_000},
-        args: [script]
+        args: [script],
+        env: if(frames, do: [{~c"APERTURE_FRAMES_DIR", String.to_charlist(frames)}], else: [])
       ])
 
     s = %{
@@ -84,6 +89,18 @@ defmodule Aperture.Session do
 
   @impl true
   def handle_call(:page_state, _from, s), do: {:reply, s.page_state, s}
+
+  def handle_call(:info, _from, s) do
+    info = %{
+      run: Process.get(:run),
+      state: s.page_state,
+      url: Process.get(:url),
+      frames: Process.get(:frames)
+    }
+
+    {:reply, info, s}
+  end
+
   def handle_call(:held, _from, s), do: {:reply, s.held && Map.delete(s.held, :waiters), s}
 
   # While an action is held, a look waits for the decision like the call that asked for it.
@@ -476,6 +493,24 @@ defmodule Aperture.Session do
       end
 
     {%{s | seq: id}, res}
+  end
+
+  # Where this run's screencast goes, or nil when APERTURE_SCREENCAST is 0. Frames show the site's
+  # pages, so they stay under .local/. Only the newest few runs are kept.
+  defp frames_dir(run) do
+    if System.get_env("APERTURE_SCREENCAST", "1") in ~w(0 false off no) do
+      nil
+    else
+      root = Path.expand(".local/frames")
+      File.mkdir_p!(root)
+
+      for old <- root |> File.ls!() |> Enum.sort(:desc) |> Enum.drop(9),
+          do: File.rm_rf(Path.join(root, old))
+
+      dir = Path.join(root, run)
+      Process.put(:frames, dir)
+      dir
+    end
   end
 
   defp stringify(args), do: Map.new(args, fn {k, v} -> {to_string(k), v} end)
