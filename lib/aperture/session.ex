@@ -69,7 +69,8 @@ defmodule Aperture.Session do
       seq: 0,
       held: nil,
       last: nil,
-      stuck: MapSet.new()
+      stuck: MapSet.new(),
+      login_error: nil
     }
 
     {:ok, s, {:continue, :boot}}
@@ -87,6 +88,9 @@ defmodule Aperture.Session do
 
   # While an action is held, a look waits for the decision like the call that asked for it.
   def handle_call(:look, from, %{held: %{}} = s), do: {:noreply, wait(s, from, :look)}
+
+  def handle_call(:look, _from, %{login_error: why} = s) when is_binary(why),
+    do: {:reply, view(s, {:error, why}), s}
 
   def handle_call(:look, _from, s) do
     {s, obs} = settle(s, [])
@@ -278,8 +282,57 @@ defmodule Aperture.Session do
   end
 
   defp goto_start(s) do
-    {s, _} = driver(s, %{op: "goto", url: s.map.origin <> s.map.start})
-    settle(s, [])
+    s = sign_in(s)
+
+    if s.login_error do
+      {%{s | page_state: "unknown"}, {:error, s.login_error}}
+    else
+      {s, _} = driver(s, %{op: "goto", url: s.map.origin <> s.map.start})
+      arrived(settle(s, []))
+    end
+  end
+
+  # The driver's own test of a sign-in (no password field is left) can pass when the site sent it
+  # back to the first step. The real test is that the start page is a page the map knows.
+  defp arrived({%{map: %{login: login}, page_state: "unknown"} = s, _obs})
+       when is_binary(login) do
+    why =
+      "the broker did not arrive signed in at a page the map knows; the sign-in probably failed"
+
+    audit(%{login: true, ok: false, error: why})
+    {%{s | login_error: why}, {:error, why}}
+  end
+
+  defp arrived(result), do: result
+
+  # Where the map has a login, signs in before the agent's page exists. The credential goes to the
+  # driver and nowhere else; the audit entry says only whether it worked.
+  defp sign_in(%{map: %{login: nil}} = s), do: s
+
+  defp sign_in(s) do
+    {s, result} =
+      case Aperture.Credentials.fetch() do
+        {:ok, c} ->
+          driver(s, %{
+            op: "login",
+            url: s.map.origin <> s.map.login,
+            username: c.username,
+            password: c.password
+          })
+
+        :none ->
+          {s, {:error, "the map needs a login and the broker has no credential"}}
+      end
+
+    case result do
+      {:ok, _} ->
+        audit(%{login: true, ok: true})
+        %{s | login_error: nil}
+
+      {:error, why} ->
+        audit(%{login: true, ok: false, error: why})
+        %{s | login_error: "the broker could not sign in: #{why}"}
+    end
   end
 
   # Waits until the page is a state the map knows (one of `wanted`, when given), or time runs out.

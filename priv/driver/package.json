@@ -1,4 +1,5 @@
 {
+  "scripts": { "test": "node fields.test.mjs" },
   "name": "aperture-driver",
   "private": true,
   "type": "module",

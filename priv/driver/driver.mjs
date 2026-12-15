@@ -2,10 +2,12 @@
 // It holds no policy. STDOUT carries only protocol lines; anything else goes to STDERR.
 import { chromium } from 'playwright-core';
 import readline from 'node:readline';
+import { signIn } from './login.mjs';
 
 const executablePath = process.env.APERTURE_CHROME || '/usr/bin/google-chrome-stable';
 const browser = await chromium.launch({ executablePath, headless: true });
-const page = await (await browser.newContext()).newPage();
+let context = await browser.newContext();
+let page = await context.newPage();
 
 // Where to look: the page, or the one iframe with this title. null when there is no such frame.
 const root = async (frame) => {
@@ -53,6 +55,21 @@ const observe = async (frames = []) => {
 const ops = {
   async goto({ url }) { await page.goto(url, { waitUntil: 'domcontentloaded' }); },
   async observe() {},
+  // Signs in, in a context of its own, and starts the session's context again with the storage
+  // that results. The page the agent works on never shows the login form.
+  async login({ url, username, password }) {
+    const scratch = await browser.newContext();
+    let result;
+    try {
+      result = await signIn(scratch, { url, username, password });
+    } finally {
+      await scratch.close().catch(() => {});
+    }
+    if (!result.ok) throw new Error(result.error);
+    await context.close().catch(() => {});
+    context = await browser.newContext({ storageState: result.session });
+    page = await context.newPage();
+  },
   async count(cmd) {
     const loc = await find(cmd);
     return { count: loc ? await loc.count() : 0 };

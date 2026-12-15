@@ -10,7 +10,9 @@ if config_env() in [:dev, :test] do
       Aperture.FixtureDesk.Store,
       Aperture.FixtureDesk,
       Aperture.FixturePortal.Store,
-      Aperture.FixturePortal
+      Aperture.FixturePortal,
+      Aperture.FixtureMembers.Store,
+      Aperture.FixtureMembers
     ]
 end
 

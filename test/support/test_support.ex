@@ -5,7 +5,7 @@ defmodule Aperture.TestSupport do
   @finch __MODULE__.Finch
 
   @doc "Starts the application if needed and restarts the browser session on `map_path`."
-  def start(map_path) do
+  def start(map_path, wait \\ :known) do
     {:ok, _} = Application.ensure_all_started(:aperture)
     {:ok, _} = Application.ensure_all_started(:finch)
 
@@ -16,8 +16,23 @@ defmodule Aperture.TestSupport do
     end
 
     SiteMap.put(MapFile.load!(map_path))
-    GenServer.stop(Session)
-    wait_ready(100)
+    # Not GenServer.stop: a child that exits is counted against the supervisor's restart limit.
+    :ok = Supervisor.terminate_child(Aperture.Supervisor, Session)
+    {:ok, _} = Supervisor.restart_child(Aperture.Supervisor, Session)
+    if wait == :known, do: wait_ready(100), else: wait_up(100)
+  end
+
+  # The session answers once it has finished starting, whatever state the page is in.
+  defp wait_up(0), do: raise("the browser session did not come up")
+
+  defp wait_up(n) do
+    try do
+      Session.page_state()
+    catch
+      :exit, _ ->
+        Process.sleep(150)
+        wait_up(n - 1)
+    end
   end
 
   defp wait_ready(0), do: raise("the browser session did not come up")

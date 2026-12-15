@@ -243,6 +243,17 @@ defmodule Aperture.MapFileTest do
              "text cannot find this kind of element"
   end
 
+  test "a login is a path to start signing in at, and nothing else" do
+    assert {:ok, %{login: "/in"}} = MapFile.parse("login: {start: /in}\n" <> @good)
+    assert {:ok, %{login: nil}} = MapFile.parse(@good)
+
+    assert errors("login: {start: https://elsewhere.example/in}\n" <> @good) =~
+             "login must be {start: </path>}"
+
+    assert errors("login: {start: /in, password: hunter2}\n" <> @good) =~
+             "login must be {start: </path>}"
+  end
+
   test "all errors are reported together" do
     assert {:error, errors} = MapFile.parse("aperture_map: 2\napp: 3\n")
     assert length(errors) >= 5

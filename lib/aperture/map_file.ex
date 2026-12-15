@@ -11,6 +11,7 @@ defmodule Aperture.MapFile do
       app: <name>
       origin: <scheme://host[:port]>     the only origin a page may be on
       start: </path>
+      login: {start: </path>}            optional: sign in there first, with the broker's credential
       dismiss:                           optional: things the broker gets out of the way by itself
         <name>:
           in: <element>                  the banner or dialog
@@ -86,7 +87,8 @@ defmodule Aperture.MapFile do
       |> Enum.flat_map(&if(is_map(&1) and is_list(&1["actions"]), do: &1["actions"], else: []))
 
     errors =
-      keys(doc, ["dismiss" | required], required, "the map") ++
+      keys(doc, ["dismiss", "login" | required], required, "the map") ++
+        login(doc["login"]) ++
         if(doc["aperture_map"] == @version, do: [], else: ["aperture_map must be #{@version}"]) ++
         string(doc["app"], "app") ++
         origin(doc["origin"]) ++
@@ -107,6 +109,13 @@ defmodule Aperture.MapFile do
 
     if errors == [], do: {:ok, build(doc)}, else: {:error, errors}
   end
+
+  # --- login ----------------------------------------------------------------------------------
+
+  defp login(nil), do: []
+
+  defp login(%{"start" => "/" <> _} = m) when map_size(m) == 1, do: []
+  defp login(_), do: ["login must be {start: </path>}"]
 
   # --- dismissals -----------------------------------------------------------------------------
 
@@ -427,6 +436,7 @@ defmodule Aperture.MapFile do
       app: doc["app"],
       origin: doc["origin"],
       start: doc["start"],
+      login: doc["login"] && doc["login"]["start"],
       dismiss: dismiss,
       states: states,
       actions: actions,

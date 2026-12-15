@@ -1,0 +1,24 @@
+# The map of the fixture members' area, which is behind a two-step login. The broker signs in with
+# its own credential before the agent's page exists. Signing out is on the page and not in the map.
+aperture_map: 1
+app: fixture-members
+origin: http://127.0.0.1:4752
+start: /members
+login: {start: /members/login}
+
+states:
+  home:
+    url: ^/members$
+    has: [{role: heading, name: Members}]
+    actions: [open_invoices]
+  invoices:
+    url: ^/members/invoices$
+    actions: [back_home]
+
+actions:
+  open_invoices:
+    description: Open the list of invoices.
+    click: {role: link, name: Invoices}
+  back_home:
+    description: Go back to the members' home page.
+    click: {role: link, name: Home}
