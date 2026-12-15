@@ -31,6 +31,9 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 cd spikes/stack3 && (cd hand && npm install) && mix deps.get
 mix run --no-halt        # MCP server and the fixture shop on 127.0.0.1:4747
 node test/wire.mjs       # the wire check, in another shell
+mix test --no-start      # unit tests (the container argument guard)
+../../bin/build-images   # the contained agent's images (rootless podman)
+mix run -e 'ApertureSpike.Demo.contained()'   # Claude Code in the container; needs .env
 ```
 
 ## Rules

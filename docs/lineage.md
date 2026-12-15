@@ -16,7 +16,7 @@ In December 2026 it was split out to stand alone. What carries over:
 | Prism | The design: withheld capabilities, the three zones, maps per application surface, commit actions held for a person | Rewritten here |
 | Prism | The login broker (Node, Playwright): signs in on the host and returns a session | To be copied and edited |
 | Prism | Lessons from running a contained agent | Via Daedalus |
-| Daedalus | The contained agent: unmodified Claude Code in a container, one MCP server, allowlisting egress, secrets by file | To be copied and edited |
+| Daedalus | The contained agent: unmodified Claude Code in a container, one MCP server, allowlisting egress, secrets by file | Images copied to `images/`; the container start-up rewritten in Elixir |
 
 Nothing in Aperture depends on either project. Code is copied in and maintained here. The
 supplier-portal prototype and anything captured from that site stay behind.

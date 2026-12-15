@@ -15,7 +15,10 @@ Answer (2026-12-15): yes, with the caveats below.
   withholds every tool the current state does not expose, from `tools/list` and `tools/call` alike.
 - `lib/aperture_spike/fixture.ex`: a three-page shop to drive. Its "Place Order" button is not in the map.
 - `hand/hand.mjs`: the hand. One JSON line in, one out, no policy. Uses the system Chrome, headless.
-- `test/wire.mjs`: a check with a plain HTTP client.
+- `lib/aperture_spike/worker.ex`: starts the contained agent (the images are in `images/` at the
+  repository root) and serves it MCP on a Unix socket behind a bearer token.
+- `test/wire.mjs`, `test/wire_all.mjs`: checks with a plain HTTP client, one per listing mode.
+- `test/worker_test.exs`: the container argument guard and Claude Code's controls.
 
 ## Running it
 
@@ -25,6 +28,15 @@ Hex and rebar are kept inside the repository (`.envrc` at the root sets `MIX_HOM
     cd spikes/stack3 && (cd hand && npm install) && mix deps.get
     mix run --no-halt          # serves 127.0.0.1:4747
     node test/wire.mjs         # in another shell
+    mix test --no-start        # the guard's unit tests
+
+The contained agent needs the images (`bin/build-images` at the repository root, rootless podman)
+and a Claude credential in the root `.env` (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`):
+
+    mix run -e 'ApertureSpike.Demo.contained()'
+
+`APERTURE_TOOLS=all` lists every action in the map whatever the state (see below); run
+`node test/wire_all.mjs` against a server started that way.
 
 ## What ran, and what it showed
 
@@ -49,7 +61,25 @@ Hex and rebar are kept inside the repository (`.envrc` at the root sets `MIX_HOM
 - **Refused calls to withheld tools are not audited.** The library rejects them before our code runs.
 - `anubis_mcp` is LGPL-3.0.
 
+## The contained agent, and the listing question
+
+Claude Code 2.1.347 in the worker container, reaching the brain only through the egress container's
+relay to a Unix socket. The chain worked on the first run: the egress log shows only
+`api.anthropic.com:443` allowed, and no container was left behind. Model: Haiku. Same task as above.
+
+| Tool list | Runs that added the item | Turns |
+|---|---|---|
+| Follows the page state | 2 of 6 | 5 to 12 |
+| Every mapped action always listed, refused out of state (`APERTURE_TOOLS=all`) | 5 of 5 | 4 or 5 |
+
+No run in either mode placed the order. When the list follows the state, the model usually acts
+before the new tool reaches it, goes somewhere else, and then finds the tool gone; it said so in one
+run ("available briefly and then withdrawn"). On the host the same mode passed 5 of 5, so the lag is
+worse through the relay. With every action listed, a call the state does not expose is refused by the
+session and written to the audit log (`test/wire_all.mjs`, 10 of 10), and actions outside the map
+still do not exist. The samples are small and from one model.
+
 ## Not tested
 
-The contained worker, more than one browser session, token auth, a map loaded from a file, a human
-approval gate, and any real site.
+More than one browser session, a map loaded from a file, a human approval gate, Claude Code's
+streaming input mode, and any real site.

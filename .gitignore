@@ -11,6 +11,7 @@ docs/private/
 _build/
 deps/
 node_modules/
+__pycache__/
 erl_crash.dump
 
 # Editors

@@ -51,10 +51,10 @@ audit log. MCP is served over Streamable HTTP with the `anubis_mcp` library.
 **Hand: Node and Playwright (proven in a spike).** A child process on a port, one JSON line in and
 one out. Standard output carries only protocol lines. It exits when the brain does.
 
-**Contained agent (decided, not built here).** Unmodified Claude Code, run headless in a container:
+**Contained agent (proven in a spike).** Unmodified Claude Code, run headless in a container:
 no built-in tools, exactly one MCP server, an internal network whose only exit is an allowlisting
-proxy, secrets delivered by a file that is read once and deleted. The implementation is copied from
-Daedalus. The user signs in with their own Claude account or API key. Any other MCP client can take
+proxy, secrets delivered by a file that is read once and deleted. The images (`images/`) are copied
+from Daedalus; the brain starts the containers. The user signs in with their own Claude account or API key. Any other MCP client can take
 the agent's place.
 
 **Login and session custody (decided, not built here).** A person signs in once, clearing any MFA or
@@ -75,22 +75,27 @@ actions; it does not yet log refused calls to withheld tools.
 - Claude Code 2.1.347, headless, with only Aperture's tools, completed the task in 5 of 5 runs using
   a tool that was not in its list when it started. It ran on the host, not in the container.
 - Killing the hand: the session was restarted with a new browser within five seconds.
+- Claude Code in the container, reaching the brain only through the egress relay: the chain worked,
+  and the egress log showed only Anthropic's API allowed out.
+- In the container, a tool list that follows the page state completed the task in 2 of 6 runs. With
+  every mapped action always listed and refused out of state, 5 of 5.
 
 What it taught:
 
 - Claude Code uses MCP revision 2026-07-28, in which each request is its own short session. A
   browser session therefore needs its own identity (a token), separate from any MCP session.
-- A changed tool list reaches the model about one step late. Once in five runs the model took a
-  detour before the new tool arrived.
+- A changed tool list reaches the model about one step late. On the host that cost a detour once in
+  five runs; through the container's relay it cost most runs.
 - The MCP library refuses calls to withheld tools before Aperture's code runs, so those refusals are
   not yet audited.
 
 ## Open
 
 - The map format, and how maps are authored.
-- Whether tools should appear and disappear with the state (as in the spike) or always be listed and
-  refused when out of state. The second avoids the one-step lag and lets refusals be audited; the
-  first shows the model less.
+- Whether tools should appear and disappear with the state or always be listed and refused when out
+  of state. The spike's numbers favour the second: it avoids the lag and lets refusals be audited. Its
+  cost is that an action the map names, in a state that does not expose it, is refused by a check
+  instead of being absent. Actions outside the map are absent either way.
 - Licence. Note that `anubis_mcp` is LGPL-3.0.
 - What the agent may see: redacting parts of the page from its view is designed for and not started.
 - Sites that challenge automated browsers. Aperture does not try to pass as a person.

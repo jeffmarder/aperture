@@ -36,8 +36,14 @@ defmodule ApertureSpike.MCP do
 
   @impl true
   def server_tools(tools, _frame) do
-    allowed = ["look" | Session.affordances()]
-    Enum.filter(tools, &(&1.name in allowed))
+    # APERTURE_TOOLS=all lists every action in the map whatever the state; the session still refuses
+    # (and audits) one that the current state does not expose. The default lists only what the state exposes.
+    if System.get_env("APERTURE_TOOLS") == "all" do
+      tools
+    else
+      allowed = ["look" | Session.affordances()]
+      Enum.filter(tools, &(&1.name in allowed))
+    end
   end
 
   @impl true

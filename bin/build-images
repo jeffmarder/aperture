@@ -1,0 +1,6 @@
+#!/bin/sh
+# Build the contained agent's two images with rootless podman. Run from anywhere.
+set -eu
+cd "$(dirname "$0")/.."
+podman build -t localhost/aperture-egress:1 images/egress
+podman build -t localhost/aperture-worker:2.1.347 -f images/worker/Dockerfile .
