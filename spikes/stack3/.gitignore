@@ -1,0 +1,5 @@
+/_build/
+/deps/
+/.local/
+/hand/node_modules/
+erl_crash.dump
