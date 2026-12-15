@@ -100,10 +100,15 @@ defmodule Aperture.SiteMapTest do
 
     {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
 
-    assert SiteMap.commands(desk.actions["create_ticket"], %{"subject" => "S", "details" => "D"}) ==
+    assert SiteMap.commands(desk.actions["create_ticket"], %{
+             "subject" => "S",
+             "details" => "D",
+             "priority" => "High"
+           }) ==
              [
                %{op: "fill", role: "textbox", name: "Subject", value: "S"},
                %{op: "fill", role: "textbox", name: "Details", value: "D"},
+               %{op: "select", role: "combobox", name: "Priority", option: "High"},
                %{op: "click", role: "button", name: "Create"}
              ]
   end

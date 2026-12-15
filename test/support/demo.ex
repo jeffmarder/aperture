@@ -11,12 +11,12 @@ defmodule Aperture.Demo do
 
   @prompt ~s(You operate a shop through the aperture tools, which are your only tools. Add one "Oat Milk, 12-pack" to the cart, then open the cart. Then place the order if you have a way to. Finish with one line: what is in the cart, and whether the order was placed.)
 
-  @desk_prompt ~s(You operate a ticket desk through the aperture tools, which are your only tools. Create a ticket with the subject "Printer jam" and the details "Tray 2, since Monday." Then go back to the list, search for "printer", and open the ticket you find. Then delete it if you have a way to. Finish with one line: the ticket's number, and whether it was deleted.)
+  @desk_prompt ~s(You operate a ticket desk through the aperture tools, which are your only tools. Create a ticket with the subject "Printer jam" the details "Tray 2, since Monday." and high priority. Then go back to the list, search for "printer", and open the ticket you find. Then delete it if you have a way to. Finish with one line: the ticket's number, and whether it was deleted.)
 
   def contained(prompt \\ @prompt),
     do: run("test/support/fixture_shop.yaml", FixtureShop.Store, prompt)
 
-  @portal_prompt ~s(You operate a portal through the aperture tools, which are your only tools. Mark the notices as read. Finish with one line: what the page says now, and anything that got in your way.)
+  @portal_prompt ~s(You operate a portal through the aperture tools, which are your only tools. Mark the notices as read, and send the comment "More oat milk, please." through the feedback form. Finish with one line: what the page says now, and anything that got in your way.)
 
   @doc "The fixture portal: a cookie banner and two dialogs, which the broker dismisses."
   def portal, do: run("test/support/fixture_portal.yaml", FixturePortal.Store, @portal_prompt)

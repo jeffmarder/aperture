@@ -310,7 +310,7 @@ defmodule Aperture.Session do
   defp recognise(s) do
     s = clear(s)
 
-    case driver(s, %{op: "observe"}) do
+    case driver(s, %{op: "observe", frames: s.map.frames}) do
       {s, {:ok, %{"url" => url}} = obs} ->
         {s, matched} =
           Enum.reduce(SiteMap.candidates(s.map, url), {s, []}, fn {name, has}, {s, acc} ->

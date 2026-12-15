@@ -29,9 +29,11 @@ actions:
     params:
       subject: {type: string, max_length: 80}
       details: {type: string, max_length: 500}
+      priority: {type: string, max_length: 10, enum: [Low, Normal, High]}
     steps:
       - fill: {role: textbox, name: Subject, value: {param: subject}}
       - fill: {role: textbox, name: Details, value: {param: details}}
+      - select: {role: combobox, name: Priority, option: {param: priority}}
       - click: {role: button, name: Create}
     leads_to: [ticket]
   cancel:

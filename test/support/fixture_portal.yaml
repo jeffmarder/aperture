@@ -1,5 +1,6 @@
 # The map of the fixture portal: one page with a cookie banner, a newsletter dialog that opens late,
-# and a survey dialog that opens after the one action. The broker dismisses all three by itself.
+# a survey dialog that opens after an action, and a privacy dialog in a frame from another origin.
+# The broker dismisses all four by itself. The feedback form is in a frame too.
 aperture_map: 1
 app: fixture-portal
 origin: http://127.0.0.1:4751
@@ -9,6 +10,9 @@ dismiss:
   cookies:
     in: {role: region, name: Cookie consent}
     click: {role: button, name: Reject all}
+  privacy:
+    in: {frame: Privacy choices, role: dialog, name: Privacy choices}
+    click: {role: button, name: Decline}
   newsletter:
     in: {role: dialog, name: Newsletter}
     click: {role: button, name: No thanks}
@@ -20,13 +24,20 @@ states:
   inbox:
     url: ^/portal$
     has: [{role: heading, name: Portal}]
-    actions: [mark_as_read]
+    actions: [mark_as_read, send_feedback]
   done:
     url: ^/portal$
     has: [{role: heading, name: All caught up}]
-    actions: []
+    actions: [send_feedback]
 
 actions:
+  send_feedback:
+    description: Send a comment through the feedback form.
+    params:
+      comment: {type: string, max_length: 200}
+    steps:
+      - fill: {frame: Feedback, role: textbox, name: Comment, value: {param: comment}}
+      - click: {frame: Feedback, role: button, name: Send}
   mark_as_read:
     description: Mark every notice as read.
     click: {role: button, name: Mark as read}

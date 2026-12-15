@@ -13,12 +13,12 @@ defmodule Aperture.MapFile do
       start: </path>
       dismiss:                           optional: things the broker gets out of the way by itself
         <name>:
-          in: {role, name | name_matches}      the banner or dialog
-          click: {role, name | name_matches}   one button inside it; never a param
+          in: <element>                  the banner or dialog
+          click: <element>               one button inside it; never a param, never in another frame
       states:
         <state>:
           url: <anchored pattern for the path>
-          has: [{role: ..., name: ... | name_matches: ...}]    optional: elements that must be present
+          has: [<element>, ...]          optional: elements that must be present
           actions: [<action>, ...]
       actions:
         <action>:
@@ -26,20 +26,29 @@ defmodule Aperture.MapFile do
           params: {<param>: {type: string, max_length: N, pattern: ..., enum: [...]}}
           commit: true | false           cannot be undone; waits for a person
           leads_to: [<state>, ...]       where the page should be afterwards
-          click: {role, name | name_matches}                   exactly one of click, fill, steps
-          fill:  {role, name | name_matches, value}
-          steps: [{click: ...} | {fill: ...}, ...]
+          click: <element>               exactly one of click, fill, select, steps
+          fill: <element> with value: <text>
+          select: <element> with option: <text>      a native dropdown, by the option's label
+          steps: [{click: ...} | {fill: ...} | {select: ...}, ...]
 
-  A name or a value is a fixed string or `{param: <param>}`.
+  An element is `{role: ..., name: <text>}` or `{role: ..., name_matches: <pattern>}`, with an
+  optional `frame: <title>` when it is inside an iframe of that title. A text is a fixed string or
+  `{param: <param>}`. A param that chooses an option must have an `enum`.
   """
 
   @version 1
   @click_roles ~w(link button checkbox radio option tab menuitem switch)
   @fill_roles ~w(textbox searchbox)
-  @has_roles ~w(heading link button textbox searchbox form dialog table list navigation main region alert status)
+  @select_roles ~w(combobox listbox)
+  @has_roles ~w(heading link button textbox searchbox combobox form dialog table list navigation main region alert status)
+  @container_roles ~w(dialog alertdialog region banner complementary form)
+  @ops %{
+    "click" => {@click_roles, nil},
+    "fill" => {@fill_roles, "value"},
+    "select" => {@select_roles, "option"}
+  }
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
   @reserved ~w(look)
-  @container_roles ~w(dialog alertdialog region banner complementary form)
   @max_steps 10
 
   @doc "Returns {:ok, map} or {:error, [message]}."
@@ -67,7 +76,6 @@ defmodule Aperture.MapFile do
 
   def validate(doc) do
     required = ~w(aperture_map app origin start states actions)
-    top = ["dismiss" | required]
     states = if is_map(doc["states"]), do: doc["states"], else: %{}
     actions = if is_map(doc["actions"]), do: doc["actions"], else: %{}
 
@@ -77,8 +85,7 @@ defmodule Aperture.MapFile do
       |> Enum.flat_map(&if(is_map(&1) and is_list(&1["actions"]), do: &1["actions"], else: []))
 
     errors =
-      keys(doc, top, required, "the map") ++
-        dismiss(doc["dismiss"]) ++
+      keys(doc, ["dismiss" | required], required, "the map") ++
         if(doc["aperture_map"] == @version, do: [], else: ["aperture_map must be #{@version}"]) ++
         string(doc["app"], "app") ++
         origin(doc["origin"]) ++
@@ -86,6 +93,7 @@ defmodule Aperture.MapFile do
           do: [],
           else: ["start must be a path beginning with /"]
         ) ++
+        dismiss(doc["dismiss"]) ++
         if(states == %{}, do: ["states must be a non-empty mapping"], else: []) ++
         if(actions == %{}, do: ["actions must be a non-empty mapping"], else: []) ++
         Enum.flat_map(states, fn {name, s} -> state(name, s, actions) end) ++
@@ -110,22 +118,8 @@ defmodule Aperture.MapFile do
 
         ident(name, at) ++
           keys(d, ~w(in click), ~w(in click), at) ++
-          element(
-            d["in"],
-            @container_roles,
-            :none,
-            ~w(role name name_matches),
-            "#{at}: in",
-            false
-          ) ++
-          element(
-            d["click"],
-            @click_roles,
-            :none,
-            ~w(role name name_matches),
-            "#{at}: click",
-            false
-          )
+          element(d["in"], @container_roles, :none, "#{at}: in", frame: true) ++
+          element(d["click"], @click_roles, :none, "#{at}: click", frame: false)
 
       {name, _} ->
         ["dismiss #{name} must be a mapping"]
@@ -162,7 +156,7 @@ defmodule Aperture.MapFile do
     list
     |> Enum.with_index(1)
     |> Enum.flat_map(fn {el, i} ->
-      element(el, @has_roles, %{}, ~w(role name name_matches), "#{at}: has #{i}", false)
+      element(el, @has_roles, :none, "#{at}: has #{i}", frame: true)
     end)
   end
 
@@ -173,12 +167,12 @@ defmodule Aperture.MapFile do
   defp action(name, a, states) when is_map(a) do
     at = "action #{name}"
     params = if is_map(a["params"]), do: a["params"], else: %{}
-    ops = Enum.filter(~w(click fill steps), &is_map_key(a, &1))
+    forms = Enum.filter(~w(click fill select steps), &is_map_key(a, &1))
     steps = steps_of(a)
 
     ident(name, at) ++
       if(name in @reserved, do: ["#{at}: the name is reserved"], else: []) ++
-      keys(a, ~w(description params commit leads_to click fill steps), ~w(description), at) ++
+      keys(a, ~w(description params commit leads_to click fill select steps), ~w(description), at) ++
       string(a["description"], "#{at}: description") ++
       if(is_nil(a["params"]) or is_map(a["params"]),
         do: [],
@@ -187,17 +181,26 @@ defmodule Aperture.MapFile do
       Enum.flat_map(params, fn {p, spec} -> param(p, spec, at) end) ++
       if(a["commit"] in [nil, true, false], do: [], else: ["#{at}: commit must be true or false"]) ++
       leads_to(a["leads_to"], states, at) ++
-      if(length(ops) == 1, do: [], else: ["#{at}: needs exactly one of click, fill or steps"]) ++
-      if(is_map_key(a, "steps"), do: steps(a["steps"], params, at), else: []) ++
-      if(is_map_key(a, "click"),
-        do: step(%{"click" => a["click"]}, params, "#{at}: click"),
-        else: []
+      if(length(forms) == 1,
+        do: [],
+        else: ["#{at}: needs exactly one of click, fill, select or steps"]
       ) ++
-      if(is_map_key(a, "fill"), do: step(%{"fill" => a["fill"]}, params, "#{at}: fill"), else: []) ++
+      if(is_map_key(a, "steps"), do: steps(a["steps"], params, at), else: []) ++
+      for(
+        op <- ~w(click fill select),
+        is_map_key(a, op),
+        e <- step(%{op => a[op]}, params, "#{at}: #{op}"),
+        do: e
+      ) ++
       for(
         {p, _} <- params,
         not Enum.any?(steps, &uses_param?(&1, p)),
         do: "#{at}: param #{p} is never used"
+      ) ++
+      for(
+        %{"select" => %{"option" => %{"param" => p}}} <- steps,
+        is_map(params[p]) and not is_list(params[p]["enum"]),
+        do: "#{at}: param #{p} chooses an option, so it needs an enum"
       )
   end
 
@@ -223,16 +226,29 @@ defmodule Aperture.MapFile do
 
   defp steps(_, _, at), do: ["#{at}: steps must be a list of 1 to #{@max_steps} steps"]
 
-  defp step(%{"click" => el} = s, params, at) when map_size(s) == 1,
-    do: element(el, @click_roles, params, ~w(role name name_matches), at, false)
+  defp step(s, params, at) when is_map(s) and map_size(s) == 1 do
+    case Enum.at(s, 0) do
+      {op, el} when is_map_key(@ops, op) ->
+        {roles, extra} = @ops[op]
+        element(el, roles, params, at, frame: true, extra: extra)
 
-  defp step(%{"fill" => el} = s, params, at) when map_size(s) == 1,
-    do: element(el, @fill_roles, params, ~w(role name name_matches value), at, true)
+      _ ->
+        [bad_step(at)]
+    end
+  end
 
-  defp step(_, _, at), do: ["#{at}: a step is {click: ...} or {fill: ...}"]
+  defp step(_, _, at), do: [bad_step(at)]
 
-  # An element: a role, exactly one of name / name_matches, and for a fill a value.
-  defp element(el, roles, params, allowed, at, value?) when is_map(el) do
+  defp bad_step(at), do: "#{at}: a step is {click: ...}, {fill: ...} or {select: ...}"
+
+  # An element: a role, exactly one of name / name_matches, perhaps a frame, and for a fill or a
+  # select the text to type or choose. `params` is :none where a param is not allowed.
+  defp element(el, roles, params, at, opts) when is_map(el) do
+    extra = opts[:extra]
+
+    allowed =
+      ~w(role name name_matches) ++ if(opts[:frame], do: ["frame"], else: []) ++ List.wrap(extra)
+
     keys(el, allowed, ["role"], at) ++
       if(el["role"] in roles,
         do: [],
@@ -244,12 +260,16 @@ defmodule Aperture.MapFile do
         {nil, nil} -> ["#{at}: needs name or name_matches"]
         _ -> ["#{at}: give name or name_matches, not both"]
       end ++
-      if(value?, do: text(el["value"], params, "#{at}: value"), else: [])
+      if(is_nil(el["frame"]) or (is_binary(el["frame"]) and el["frame"] != ""),
+        do: [],
+        else: ["#{at}: frame must be the frame's title"]
+      ) ++
+      if(extra, do: text(el[extra], params, "#{at}: #{extra}"), else: [])
   end
 
-  defp element(_, _, _, _, at, _), do: ["#{at} must be a mapping"]
+  defp element(_, _, _, at, _), do: ["#{at} must be a mapping"]
 
-  # A fixed string, or {param: <declared param>}.
+  # A fixed string, or {param: <declared param>} where params are allowed.
   defp text(v, _params, _at) when is_binary(v) and v != "", do: []
 
   defp text(%{"param" => p} = m, params, at) when map_size(m) == 1 and is_map(params),
@@ -284,13 +304,11 @@ defmodule Aperture.MapFile do
   defp param(p, _, at), do: ["#{at}: param #{p} must be a mapping"]
 
   defp steps_of(%{"steps" => list}) when is_list(list), do: Enum.filter(list, &is_map/1)
-  defp steps_of(%{"click" => el}), do: [%{"click" => el}]
-  defp steps_of(%{"fill" => el}), do: [%{"fill" => el}]
-  defp steps_of(_), do: []
+  defp steps_of(a), do: for(op <- ~w(click fill select), is_map_key(a, op), do: %{op => a[op]})
 
   defp uses_param?(step, p) do
-    el = step["click"] || step["fill"]
-    is_map(el) and (el["name"] == %{"param" => p} or el["value"] == %{"param" => p})
+    el = step["click"] || step["fill"] || step["select"]
+    is_map(el) and %{"param" => p} in [el["name"], el["value"], el["option"]]
   end
 
   # --- small checks ---------------------------------------------------------------------------
@@ -347,53 +365,71 @@ defmodule Aperture.MapFile do
   # --- the checked document, as the broker uses it ----------------------------------------------
 
   defp build(doc) do
+    dismiss =
+      for {name, d} <- Enum.sort(doc["dismiss"] || %{}) do
+        %{name: name, within: target(d["in"]), click: target(d["click"])}
+      end
+
+    states =
+      Map.new(doc["states"], fn {n, s} ->
+        {n,
+         %{
+           url: Regex.compile!(s["url"]),
+           has: Enum.map(s["has"] || [], &target/1),
+           actions: s["actions"]
+         }}
+      end)
+
+    actions =
+      Map.new(doc["actions"], fn {n, a} ->
+        {n,
+         %{
+           description: a["description"],
+           commit: a["commit"] == true,
+           leads_to: a["leads_to"] || [],
+           params:
+             Map.new(a["params"] || %{}, fn {p, s} ->
+               {p,
+                %{
+                  max_length: s["max_length"],
+                  pattern: s["pattern"] && Regex.compile!(s["pattern"]),
+                  enum: s["enum"]
+                }}
+             end),
+           steps:
+             for step <- steps_of(a), {op, el} <- step do
+               el
+               |> target()
+               |> Map.merge(%{op: op, value: ref(el["value"]), option: ref(el["option"])})
+             end
+         }}
+      end)
+
+    elements =
+      Enum.map(dismiss, & &1.within) ++
+        Enum.flat_map(Map.values(states), & &1.has) ++
+        Enum.flat_map(Map.values(actions), & &1.steps)
+
     %{
       app: doc["app"],
       origin: doc["origin"],
       start: doc["start"],
-      dismiss:
-        for {name, d} <- Enum.sort(doc["dismiss"] || %{}) do
-          %{name: name, within: target(d["in"]), click: target(d["click"])}
-        end,
-      states:
-        Map.new(doc["states"], fn {n, s} ->
-          {n,
-           %{
-             url: Regex.compile!(s["url"]),
-             has: Enum.map(s["has"] || [], &target/1),
-             actions: s["actions"]
-           }}
-        end),
-      actions:
-        Map.new(doc["actions"], fn {n, a} ->
-          {n,
-           %{
-             description: a["description"],
-             commit: a["commit"] == true,
-             leads_to: a["leads_to"] || [],
-             params:
-               Map.new(a["params"] || %{}, fn {p, s} ->
-                 {p,
-                  %{
-                    max_length: s["max_length"],
-                    pattern: s["pattern"] && Regex.compile!(s["pattern"]),
-                    enum: s["enum"]
-                  }}
-               end),
-             steps:
-               Enum.map(steps_of(a), fn
-                 %{"click" => el} ->
-                   Map.put(target(el), :op, "click")
-
-                 %{"fill" => el} ->
-                   el |> target() |> Map.merge(%{op: "fill", value: ref(el["value"])})
-               end)
-           }}
-        end)
+      dismiss: dismiss,
+      states: states,
+      actions: actions,
+      # Every frame the map names, so the page shown to the agent can include them.
+      frames:
+        elements |> Enum.map(& &1.frame) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort()
     }
   end
 
-  defp target(el), do: %{role: el["role"], name: ref(el["name"]), name_re: el["name_matches"]}
+  defp target(el),
+    do: %{
+      role: el["role"],
+      name: ref(el["name"]),
+      name_re: el["name_matches"],
+      frame: el["frame"]
+    }
 
   defp ref(%{"param" => p}), do: {:param, p}
   defp ref(other), do: other

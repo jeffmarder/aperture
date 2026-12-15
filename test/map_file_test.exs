@@ -109,25 +109,26 @@ defmodule Aperture.MapFileTest do
     assert [
              %{op: "fill", value: {:param, "subject"}},
              %{op: "fill"},
+             %{op: "select", option: {:param, "priority"}},
              %{op: "click", name: "Create"}
            ] =
              map.actions["create_ticket"].steps
   end
 
-  test "an action has exactly one of click, fill or steps" do
+  test "an action has exactly one of click, fill, select or steps" do
     both =
       with_line(
         "click: {role: link, name: Go}",
         "click: {role: link, name: Go}\n    fill: {role: textbox, name: A, value: b}"
       )
 
-    assert errors(both) =~ "needs exactly one of click, fill or steps"
+    assert errors(both) =~ "needs exactly one of click, fill, select or steps"
 
     assert errors(with_line("click: {role: link, name: Go}", "steps: []")) =~
              "steps must be a list of 1 to 10"
 
     assert errors(with_line("click: {role: link, name: Go}", "steps: [{press: Enter}]")) =~
-             "a step is {click: ...} or {fill: ...}"
+             "a step is {click: ...}, {fill: ...} or {select: ...}"
   end
 
   test "a fill needs a field role and a value" do
@@ -180,6 +181,55 @@ defmodule Aperture.MapFileTest do
              "click: {role: button, name: B}",
              "click: {role: button, name: B}\n    commit: true"
            ) =~ ~s(unknown key "commit")
+  end
+
+  test "a select chooses a fixed option, or a param limited by an enum" do
+    sel = fn option, params ->
+      with_line(
+        "click: {role: link, name: Go}",
+        "#{params}select: {role: combobox, name: Size, option: #{option}}"
+      )
+    end
+
+    assert {:ok, %{actions: %{"go" => %{steps: [%{op: "select", option: "Large"}]}}}} =
+             MapFile.parse(sel.("Large", ""))
+
+    enum = "params: {size: {type: string, max_length: 9, enum: [S, L]}}\n    "
+    assert {:ok, _} = MapFile.parse(sel.("{param: size}", enum))
+    free = "params: {size: {type: string, max_length: 9}}\n    "
+
+    assert errors(sel.("{param: size}", free)) =~
+             "param size chooses an option, so it needs an enum"
+
+    assert errors(
+             with_line(
+               "click: {role: link, name: Go}",
+               "select: {role: button, name: Size, option: L}"
+             )
+           ) =~ "role must be one of combobox, listbox"
+
+    assert errors(
+             with_line("click: {role: link, name: Go}", "select: {role: combobox, name: Size}")
+           ) =~ "option must be a string"
+  end
+
+  test "an element can be inside a frame named by its title" do
+    assert {:ok, map} = MapFile.parse(with_line("name: Go}", "name: Go, frame: Chat}"))
+    assert map.frames == ["Chat"]
+    assert [%{frame: "Chat"}] = map.actions["go"].steps
+
+    assert errors(with_line("name: Go}", "name: Go, frame: 3}")) =~
+             "frame must be the frame's title"
+
+    assert {:ok, portal} = MapFile.load("test/support/fixture_portal.yaml")
+    assert portal.frames == ["Feedback", "Privacy choices"]
+  end
+
+  test "a dismissal's button cannot name another frame than its container" do
+    d =
+      "dismiss:\n  x:\n    in: {role: dialog, name: A, frame: F}\n    click: {role: button, name: B, frame: G}\n"
+
+    assert errors(d <> @good) =~ ~s(dismiss x: click: unknown key "frame")
   end
 
   test "all errors are reported together" do

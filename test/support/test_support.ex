@@ -9,7 +9,8 @@ defmodule Aperture.TestSupport do
     {:ok, _} = Application.ensure_all_started(:aperture)
     {:ok, _} = Application.ensure_all_started(:finch)
 
-    case Finch.start_link(name: @finch) do
+    # Under the application's supervisor, so it outlives the test that first asked for it.
+    case Supervisor.start_child(Aperture.Supervisor, {Finch, name: @finch}) do
       {:ok, _} -> :ok
       {:error, {:already_started, _}} -> :ok
     end

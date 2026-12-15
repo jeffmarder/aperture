@@ -23,22 +23,29 @@ defmodule Aperture.Integration.DeskTest do
             %{"state" => "list", "available" => ["new_ticket", "search_tickets", "open_ticket"]}} =
              call(c, "look")
 
-    assert {:error, why} = call(c, "create_ticket", %{subject: "S", details: "D"})
+    assert {:error, why} =
+             call(c, "create_ticket", %{subject: "S", details: "D", priority: "Low"})
+
     assert why =~ "not available on this page (list)"
 
     # The form is drawn 300 ms after the click; the reply waits for it.
     assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
 
     assert {:ok, %{"state" => "ticket", "page" => page}} =
-             call(c, "create_ticket", %{subject: "Printer jam", details: "Tray 2, since Monday."})
+             call(c, "create_ticket", %{
+               subject: "Printer jam",
+               details: "Tray 2, since Monday.",
+               priority: "High"
+             })
 
     assert page =~ "Ticket #1"
     assert page =~ "Tray 2, since Monday."
+    assert page =~ "Priority: High"
 
-    assert %{"action" => "create_ticket", "to" => "ticket", "ok" => true, "steps_done" => 3} =
+    assert %{"action" => "create_ticket", "to" => "ticket", "ok" => true, "steps_done" => 4} =
              last_audit()
 
-    assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday."}] =
+    assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday.", priority: "High"}] =
              Store.get().tickets
 
     # A commit action is held. A person refuses it on the approval page: nothing is deleted.
@@ -52,8 +59,22 @@ defmodule Aperture.Integration.DeskTest do
     assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
     assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
 
+    # An option outside the map's list is refused before the browser is touched.
+    assert {:error, option} =
+             call(c, "create_ticket", %{
+               subject: "Door badge",
+               details: "Lost.",
+               priority: "Urgent"
+             })
+
+    assert option =~ "priority must be one of: Low, Normal, High"
+
     assert {:ok, %{"state" => "ticket"}} =
-             call(c, "create_ticket", %{subject: "Door badge", details: "Lost."})
+             call(c, "create_ticket", %{
+               subject: "Door badge",
+               details: "Lost.",
+               priority: "Normal"
+             })
 
     assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
 

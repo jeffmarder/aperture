@@ -7,29 +7,55 @@ const executablePath = process.env.APERTURE_CHROME || '/usr/bin/google-chrome-st
 const browser = await chromium.launch({ executablePath, headless: true });
 const page = await (await browser.newContext()).newPage();
 
-const observe = async () => ({ url: page.url(), aria: await page.locator('body').ariaSnapshot() });
+// Where to look: the page, or the one iframe with this title. null when there is no such frame.
+const root = async (frame) => {
+  if (!frame) return page;
+  const frames = page.getByTitle(frame, { exact: true }).and(page.locator('iframe'));
+  const n = await frames.count();
+  if (n > 1) throw new Error(`expected exactly one frame titled ${JSON.stringify(frame)}, found ${n}`);
+  return n === 1 ? frames.contentFrame() : null;
+};
 const by = (base, { role, name, name_re }) => {
   if (!role || !(name || name_re)) throw new Error('an element needs a role and a name');
   return base.getByRole(role, name_re ? { name: new RegExp(name_re) } : { name, exact: true });
 };
-// With `within`, the element is looked for only inside that container.
-const find = (cmd) => by(cmd.within ? by(page, cmd.within) : page, cmd);
+// With `within`, the element is looked for only inside that container. null when its frame is missing.
+const find = async (cmd) => {
+  const base = await root((cmd.within ?? cmd).frame);
+  if (!base) return null;
+  return cmd.within ? by(by(base, cmd.within), cmd) : by(base, cmd);
+};
 // Exactly one element, or an error. Waits a little for it to appear; more than one fails at once.
 const one = async (cmd) => {
-  const loc = find(cmd);
   const deadline = Date.now() + (cmd.wait_ms ?? 3000);
   for (;;) {
-    const n = await loc.count();
+    const loc = await find(cmd);
+    const n = loc ? await loc.count() : 0;
     if (n === 1) return loc;
     if (n > 1 || Date.now() > deadline) throw new Error(`expected exactly one ${cmd.role} named ${JSON.stringify(cmd.name ?? cmd.name_re)}, found ${n}`);
     await page.waitForTimeout(100);
   }
 };
+const snapshot = (base) => base.locator('body').ariaSnapshot({ timeout: 3000 });
+// The page, and under it each named frame that is there.
+const observe = async (frames = []) => {
+  let aria = await snapshot(page);
+  for (const title of frames) {
+    const frame = await root(title).catch(() => null);
+    if (!frame) continue;
+    const inner = await snapshot(frame).catch(() => null);
+    if (inner !== null) aria += `\n- frame ${JSON.stringify(title)}:\n` + inner.split('\n').map((l) => '  ' + l).join('\n');
+  }
+  return { url: page.url(), aria };
+};
 
 const ops = {
   async goto({ url }) { await page.goto(url, { waitUntil: 'domcontentloaded' }); },
   async observe() {},
-  async count(cmd) { return { count: await find(cmd).count() }; },
+  async count(cmd) {
+    const loc = await find(cmd);
+    return { count: loc ? await loc.count() : 0 };
+  },
   async click(cmd) {
     await (await one(cmd)).click({ timeout: 5000 });
     await page.waitForLoadState('domcontentloaded');
@@ -37,6 +63,15 @@ const ops = {
   async fill(cmd) {
     if (typeof cmd.value !== 'string') throw new Error('fill needs a string value');
     await (await one(cmd)).fill(cmd.value, { timeout: 5000 });
+  },
+  // A native dropdown, by the option's label. Exactly one option must have it.
+  async select(cmd) {
+    if (typeof cmd.option !== 'string') throw new Error('select needs a string option');
+    const loc = await one(cmd);
+    const labels = (await loc.locator('option').allTextContents()).map((t) => t.trim());
+    const n = labels.filter((t) => t === cmd.option).length;
+    if (n !== 1) throw new Error(`expected exactly one option ${JSON.stringify(cmd.option)}, found ${n}`);
+    await loc.selectOption({ index: labels.indexOf(cmd.option) }, { timeout: 5000 });
   },
 };
 
@@ -50,7 +85,7 @@ async function handle(line) {
     id = cmd.id;
     if (!Object.hasOwn(ops, cmd.op)) throw new Error('unknown op: ' + cmd.op);
     const extra = (await ops[cmd.op](cmd)) ?? {};
-    process.stdout.write(JSON.stringify({ id, ok: true, ...(await observe()), ...extra }) + '\n');
+    process.stdout.write(JSON.stringify({ id, ok: true, ...(await observe(cmd.frames)), ...extra }) + '\n');
   } catch (e) {
     process.stdout.write(JSON.stringify({ id, ok: false, error: String(e?.message || e) }) + '\n');
   }

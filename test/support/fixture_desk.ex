@@ -5,9 +5,15 @@ defmodule Aperture.FixtureDesk.Store do
   def get, do: Agent.get(__MODULE__, & &1)
   def reset, do: Agent.update(__MODULE__, fn _ -> %{tickets: [], deleted: []} end)
 
-  def add(subject, details) do
+  def add(subject, details, priority) do
     Agent.get_and_update(__MODULE__, fn s ->
-      t = %{id: length(s.tickets) + length(s.deleted) + 1, subject: subject, details: details}
+      t = %{
+        id: length(s.tickets) + length(s.deleted) + 1,
+        subject: subject,
+        details: details,
+        priority: priority
+      }
+
       {t, %{s | tickets: s.tickets ++ [t]}}
     end)
   end
@@ -53,8 +59,8 @@ defmodule Aperture.FixtureDesk do
   end
 
   post "/desk/api/tickets" do
-    %{"subject" => subject, "details" => details} = conn.body_params
-    json(conn, Store.add(subject, details))
+    %{"subject" => subject, "details" => details, "priority" => priority} = conn.body_params
+    json(conn, Store.add(subject, details, priority))
   end
 
   delete "/desk/api/tickets/:id" do
@@ -100,10 +106,11 @@ defmodule Aperture.FixtureDesk do
         app.innerHTML = '<h1>New ticket</h1>' +
           '<p><label>Subject <input id="subject"></label></p>' +
           '<p><label>Details <textarea id="details"></textarea></label></p>' +
+          '<p><label>Priority <select id="priority"><option>Low</option><option selected>Normal</option><option>High</option></select></label></p>' +
           '<p><button id="create">Create</button> <button id="cancel">Cancel</button></p>';
         on('cancel', () => list(''));
         on('create', async () => {
-          const body = JSON.stringify({ subject: document.getElementById('subject').value, details: document.getElementById('details').value });
+          const body = JSON.stringify({ subject: document.getElementById('subject').value, details: document.getElementById('details').value, priority: document.getElementById('priority').value });
           ticket(await (await fetch('/desk/api/tickets', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json());
         });
       });
@@ -111,7 +118,7 @@ defmodule Aperture.FixtureDesk do
 
     function ticket(t) {
       later(() => {
-        app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p>' +
+        app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p><p>Priority: ' + esc(t.priority) + '</p>' +
           '<p><button id="delete">Delete ticket</button> <button id="back">Back to tickets</button></p>';
         on('back', () => list(''));
         on('delete', async () => { await fetch('/desk/api/tickets/' + t.id, { method: 'DELETE' }); list(''); });

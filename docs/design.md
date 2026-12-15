@@ -40,8 +40,11 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 
 - A state is recognised by the page's path on the map's one origin and, optionally, by elements
   that must be present (`has`). Exactly one state must match. None, or more than one, is unknown.
-- An action is one step or a short fixed list of steps. A step clicks an element or types a value
-  into a field. There is no other kind of step.
+- An action is one step or a short fixed list of steps. A step clicks an element, types a value
+  into a field, or picks an option in a native dropdown by its label. There is no other kind of
+  step. A parameter that picks an option must list the options it may pick.
+- An element may be inside an iframe, named by the frame's title. Exactly one frame must have it.
+  What the agent is shown includes the frames the map names, and no others.
 - An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
 - A parameter is a string with a maximum length and, optionally, a pattern or a list of allowed values.
 - An action may say which states it leads to (`leads_to`). The broker waits for one of them.
@@ -49,8 +52,9 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
   one button inside it. See below.
 
 It comes from three small fixtures, which is still little to design from. Not covered yet, and
-needed: choosing from a select or a date picker, uploading a file, and frames. Also not covered:
-anything a role and name cannot find.
+needed: date pickers and uploading a file. Also not covered: a frame inside a frame, and anything
+a role and name cannot find. A frame's origin is not checked: naming a frame in the map trusts
+whatever is loaded in it.
 
 **Dismissals are run by the broker, not asked for by the agent.** Before it reads a page or acts
 on it, the broker looks for each listed container and, if it is there, clicks the listed button
@@ -59,7 +63,7 @@ only inside its container, so a button of the same name elsewhere on the page is
 fixture portal has one to prove it. Each dismissal is in the audit log. One that cannot be done
 (no such button, or more than one) is recorded once and left, and the page is then read as it is.
 Limits: the container must have a role and an accessible name, which many cookie banners lack;
-nothing inside a frame is reached; and which button to click (reject or accept) is the map
+and which button to click (reject or accept) is the map
 author's choice, made once for everyone.
 
 **Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
