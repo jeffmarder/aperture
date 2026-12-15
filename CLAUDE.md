@@ -31,7 +31,7 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 cd spikes/stack3 && (cd hand && npm install) && mix deps.get
 mix run --no-halt        # MCP server and the fixture shop on 127.0.0.1:4747
 node test/wire.mjs       # the wire check, in another shell
-mix test --no-start      # unit tests (the container argument guard)
+mix test --no-start      # unit tests: map validator, checks, container argument guard
 ../../bin/build-images   # the contained agent's images (rootless podman)
 mix run -e 'ApertureSpike.Demo.contained()'   # Claude Code in the container; needs .env
 ```
@@ -43,6 +43,9 @@ mix run -e 'ApertureSpike.Demo.contained()'   # Claude Code in the container; ne
   either. If a task needs something the map lacks, the map grows.
 - **The brain decides, the hand acts.** No policy in the hand. The agent never holds a browser
   handle, a credential or a session cookie.
+- **The map is the whole surface.** Every action in it is a tool on every page; the brain refuses
+  one the current page does not expose. The map format never gains an escape hatch (a selector, a
+  script, a free URL). A map that does not validate stops the brain.
 - **Fail closed.** A page that matches no known state exposes nothing. An action whose element is
   missing or ambiguous is refused, never guessed.
 - **Every attempt is recorded**, refused ones included, by the brain and not by the agent.

@@ -1,0 +1,35 @@
+# The map of the fixture shop: everything an agent can do there. Anything not named here does not
+# exist for the agent. The cart page's "Place Order" button is deliberately left out.
+aperture_map: 1
+app: fixture-shop
+origin: http://127.0.0.1:4747
+start: /shop
+
+# A state is a recognisable kind of page. A page that matches none exposes nothing.
+states:
+  catalog:
+    url: ^/shop$
+    actions: [open_item, open_cart]
+  item:
+    url: ^/shop/item/[a-z-]+$
+    actions: [add_to_cart, back_to_catalog, open_cart]
+  cart:
+    url: ^/shop/cart$
+    actions: [back_to_catalog]
+
+# An action finds exactly one element by its role and accessible name, and clicks it.
+actions:
+  open_item:
+    description: Open a product's page from the catalog, by its exact name as shown.
+    params:
+      name: {type: string, max_length: 80}
+    click: {role: link, name: {param: name}}
+  add_to_cart:
+    description: Add one of the product on this page to the cart.
+    click: {role: button, name: Add to Cart}
+  back_to_catalog:
+    description: Go back to the catalog.
+    click: {role: link, name: Back to catalog}
+  open_cart:
+    description: Open the cart page.
+    click: {role: link, name_matches: '^Cart \('}

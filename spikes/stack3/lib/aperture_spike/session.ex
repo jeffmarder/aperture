@@ -1,16 +1,14 @@
 defmodule ApertureSpike.Session do
   @moduledoc """
   One browser session: owns the hand (a Node/Playwright child on a Port), knows the current page
-  state, and is the only place an affordance turns into a browser action. Checks the whitelist
-  itself, whatever the MCP layer did, and writes every attempt to the audit log.
+  state, and is the only place an action turns into a browser command. Every call is checked against
+  the map here, and every attempt, performed or refused, is written to the audit log.
   """
   use GenServer
-  require Logger
   alias ApertureSpike.SiteMap
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   def page_state, do: GenServer.call(__MODULE__, :page_state, 60_000)
-  def affordances, do: SiteMap.affordances_in(page_state())
   def look, do: GenServer.call(__MODULE__, :look, 60_000)
   def perform(name, args), do: GenServer.call(__MODULE__, {:perform, name, args}, 60_000)
   def reset, do: GenServer.call(__MODULE__, :reset, 60_000)
@@ -28,7 +26,7 @@ defmodule ApertureSpike.Session do
         args: [hand]
       ])
 
-    {:ok, %{port: port, page_state: "unknown", seq: 0}, {:continue, :boot}}
+    {:ok, %{port: port, map: SiteMap.get(), page_state: "unknown", seq: 0}, {:continue, :boot}}
   end
 
   @impl true
@@ -53,27 +51,29 @@ defmodule ApertureSpike.Session do
 
   def handle_call({:perform, name, args}, _from, s) do
     from = s.page_state
+    args = Map.new(args, fn {k, v} -> {to_string(k), v} end)
 
-    if name in SiteMap.affordances_in(from) do
-      aff = SiteMap.map().affordances[name]
-      {s, res} = hand(s, command(aff.act, args))
-      s = settle(s, res)
+    case SiteMap.check(s.map, from, name, args) do
+      :ok ->
+        {s, res} = hand(s, SiteMap.command(s.map.actions[name], args))
+        s = settle(s, res)
 
-      audit(%{
-        affordance: name,
-        args: args,
-        from: from,
-        to: s.page_state,
-        ok: match?({:ok, _}, res)
-      })
+        audit(%{
+          action: name,
+          args: args,
+          from: from,
+          to: s.page_state,
+          ok: match?({:ok, _}, res)
+        })
 
-      case res do
-        {:ok, _} -> {:reply, {:ok, %{from: from, view: view(s, res)}}, s}
-        {:error, why} -> {:reply, {:error, why}, s}
-      end
-    else
-      audit(%{affordance: name, args: args, from: from, denied: "not available in this state"})
-      {:reply, {:error, "no such affordance in state #{from}: #{name}"}, s}
+        case res do
+          {:ok, _} -> {:reply, {:ok, view(s, res)}, s}
+          {:error, why} -> {:reply, {:error, why}, s}
+        end
+
+      {:refuse, why} ->
+        audit(%{action: name, args: args, from: from, refused: why})
+        {:reply, {:error, why}, s}
     end
   end
 
@@ -84,38 +84,21 @@ defmodule ApertureSpike.Session do
   def handle_info(_other, s), do: {:noreply, s}
 
   defp goto_start(s) do
-    {s, res} = hand(s, %{op: "goto", url: ApertureSpike.origin() <> SiteMap.map().start})
+    {s, res} = hand(s, %{op: "goto", url: s.map.origin <> s.map.start})
     {settle(s, res), res}
   end
 
-  defp settle(s, {:ok, %{"url" => url}}), do: moved(s, SiteMap.recognise(url))
-  defp settle(s, _), do: moved(s, "unknown")
-
-  # A new page state means a new tool list: tell every connected MCP session.
-  defp moved(%{page_state: same} = s, same), do: s
-
-  defp moved(s, new) do
-    for pid <- :pg.get_members(ApertureSpike.PG, :mcp_sessions),
-        do: send(pid, {:send_notification, "notifications/tools/list_changed", %{}})
-
-    %{s | page_state: new}
-  end
+  defp settle(s, {:ok, %{"url" => url}}), do: %{s | page_state: SiteMap.recognise(s.map, url)}
+  defp settle(s, _), do: %{s | page_state: "unknown"}
 
   defp view(s, {:ok, obs}),
     do: %{
       state: s.page_state,
-      affordances: SiteMap.affordances_in(s.page_state),
+      available: SiteMap.actions_in(s.map, s.page_state),
       page: obs["aria"]
     }
 
-  defp view(s, {:error, why}), do: %{state: s.page_state, affordances: [], error: why}
-
-  defp command(act, args) do
-    Map.new(act, fn
-      {k, {:param, p}} -> {k, args[p] || args[to_string(p)]}
-      kv -> kv
-    end)
-  end
+  defp view(s, {:error, why}), do: %{state: s.page_state, available: [], error: why}
 
   # One command, one reply line. The hand's stdout carries only protocol lines.
   defp hand(s, cmd) do

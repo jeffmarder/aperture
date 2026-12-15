@@ -11,9 +11,13 @@ defmodule ApertureSpike.Application do
 
   @impl true
   def start(_type, _args) do
+    # A map that does not validate stops the application here, with every error listed.
+    ApertureSpike.SiteMap.put(
+      ApertureSpike.MapFile.load!(System.get_env("APERTURE_MAP", "maps/fixture-shop.yaml"))
+    )
+
     children = [
       ApertureSpike.Fixture.Store,
-      %{id: :pg, start: {:pg, :start_link, [ApertureSpike.PG]}},
       {ApertureSpike.MCP, transport: :streamable_http},
       {Bandit, plug: ApertureSpike.Router, port: ApertureSpike.port(), ip: {127, 0, 0, 1}},
       ApertureSpike.Session,

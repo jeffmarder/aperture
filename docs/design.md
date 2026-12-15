@@ -24,7 +24,7 @@ Three zones, the agent in the most constrained one.
 3. **The application.** Third-party, unmodified, and untrusted: its pages may contain text written to
    mislead the agent. The damage such text can do is bounded by the actions that exist.
 
-## Maps (decided in outline, format open)
+## Maps (first draft proven in a spike, format open)
 
 A map describes one application surface, not one task.
 
@@ -33,11 +33,18 @@ A map describes one application surface, not one task.
   operation on it, and constraints on any value. Exactly one element must match, or the action is refused.
 - A **commit** is an action that cannot be undone. It is marked in the map and waits for a person.
 
-Maps are plain data in YAML or JSON, checked by a validator, and kept in version control, so a change
-to what an agent may do is a reviewed diff. The format itself is open. The spike's map is inline
-Elixir data for a three-page fixture, which is too little to design from. Known hard part: real
-actions are often small procedures (go to a page, wait, dismiss a dialog, then click), not a single
-element and operation.
+Maps are plain data in YAML, checked by a strict validator, and kept in version control, so a change
+to what an agent may do is a reviewed diff. A map that does not validate stops the brain. A first
+draft of the format exists in the spike (`spikes/stack3/maps/fixture-shop.yaml`); it can only click
+one element found by role and name, and it comes from a three-page fixture, which is too little to
+design from. Known hard part: real actions are often small procedures (go to a page, wait, dismiss
+a dialog, then click), not a single element and operation.
+
+**Every action in the map is listed as a tool on every page (decided).** A call the current page
+does not expose is refused by the brain and audited. So within the map, state is enforced by a
+check; outside the map, an action is absent. The first design made tools appear and disappear with
+the page, which is stricter, and it failed in practice: the change reached the model a step late
+(see the spike's README for the numbers).
 
 How maps get written is the main cost of the whole approach. By hand first; recording a person
 doing the task once is the intended next step. Open.
@@ -61,8 +68,9 @@ the agent's place.
 CAPTCHA themselves. The broker keeps the session and the agent never sees the credential. The login
 broker from Prism moves here.
 
-**Audit (decided, partly proven).** An append-only log written by the brain. The spike logs performed
-actions; it does not yet log refused calls to withheld tools.
+**Audit (decided, partly proven).** An append-only log written by the brain. The spike logs every
+performed and refused action. A call to a name that is not in the map at all is rejected by the MCP
+library first and is not yet logged.
 
 **Human approval (decided, not built).**
 
@@ -86,16 +94,13 @@ What it taught:
   browser session therefore needs its own identity (a token), separate from any MCP session.
 - A changed tool list reaches the model about one step late. On the host that cost a detour once in
   five runs; through the container's relay it cost most runs.
-- The MCP library refuses calls to withheld tools before Aperture's code runs, so those refusals are
-  not yet audited.
+- A fixed tool list with refusals by the brain is reliable (8 of 8 runs in the container) and puts
+  the refusals in the audit log.
 
 ## Open
 
-- The map format, and how maps are authored.
-- Whether tools should appear and disappear with the state or always be listed and refused when out
-  of state. The spike's numbers favour the second: it avoids the lag and lets refusals be audited. Its
-  cost is that an action the map names, in a state that does not expose it, is refused by a check
-  instead of being absent. Actions outside the map are absent either way.
+- The map format beyond the first draft (typing, multi-step actions, recognising a state by page
+  content), and how maps are authored.
 - Licence. Note that `anubis_mcp` is LGPL-3.0.
 - What the agent may see: redacting parts of the page from its view is designed for and not started.
 - Sites that challenge automated browsers. Aperture does not try to pass as a person.

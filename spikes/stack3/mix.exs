@@ -16,6 +16,12 @@ defmodule ApertureSpike.MixProject do
   end
 
   defp deps do
-    [{:anubis_mcp, "~> 2.0"}, {:bandit, "~> 1.0"}, {:plug, "~> 1.0"}, {:jason, "~> 1.0"}]
+    [
+      {:anubis_mcp, "~> 2.0"},
+      {:bandit, "~> 1.0"},
+      {:plug, "~> 1.0"},
+      {:jason, "~> 1.0"},
+      {:yaml_elixir, "~> 2.13"}
+    ]
   end
 end
