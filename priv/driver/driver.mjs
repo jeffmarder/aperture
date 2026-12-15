@@ -15,8 +15,9 @@ const root = async (frame) => {
   if (n > 1) throw new Error(`expected exactly one frame titled ${JSON.stringify(frame)}, found ${n}`);
   return n === 1 ? frames.contentFrame() : null;
 };
-const by = (base, { role, name, name_re }) => {
-  if (!role || !(name || name_re)) throw new Error('an element needs a role and a name');
+const by = (base, { role, name, name_re, text }) => {
+  if (text) return base.getByText(text, { exact: true });
+  if (!role || !(name || name_re)) throw new Error('an element needs a role and a name, or a text');
   return base.getByRole(role, name_re ? { name: new RegExp(name_re) } : { name, exact: true });
 };
 // With `within`, the element is looked for only inside that container. null when its frame is missing.
@@ -32,7 +33,7 @@ const one = async (cmd) => {
     const loc = await find(cmd);
     const n = loc ? await loc.count() : 0;
     if (n === 1) return loc;
-    if (n > 1 || Date.now() > deadline) throw new Error(`expected exactly one ${cmd.role} named ${JSON.stringify(cmd.name ?? cmd.name_re)}, found ${n}`);
+    if (n > 1 || Date.now() > deadline) throw new Error(`expected exactly one ${cmd.text ? 'element with the text' : cmd.role + ' named'} ${JSON.stringify(cmd.text ?? cmd.name ?? cmd.name_re)}, found ${n}`);
     await page.waitForTimeout(100);
   }
 };

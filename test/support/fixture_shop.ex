@@ -50,7 +50,8 @@ defmodule Aperture.FixtureShop do
           conn,
           name,
           ~s(<form method="post" action="/shop/cart/add"><input type="hidden" name="id" value="#{id}">
-          <button>Add to Cart</button></form><p><a href="/shop">Back to catalog</a></p>)
+          </form><p id="add" style="cursor:pointer">Add to Cart</p>
+          <script>document.getElementById\("add"\).onclick = \(\) => document.forms[0].submit\(\)</script><p><a href="/shop">Back to catalog</a></p>)
         )
     end
   end

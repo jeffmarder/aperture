@@ -31,8 +31,9 @@ defmodule Aperture.MapFile do
           select: <element> with option: <text>      a native dropdown, by the option's label
           steps: [{click: ...} | {fill: ...} | {select: ...}, ...]
 
-  An element is `{role: ..., name: <text>}` or `{role: ..., name_matches: <pattern>}`, with an
-  optional `frame: <title>` when it is inside an iframe of that title. A text is a fixed string or
+  An element is `{role: ..., name: <text>}` or `{role: ..., name_matches: <pattern>}`, or, for a
+  thing to click that has no role, `{text: <its exact visible text>}`. Any of them may have an
+  `frame: <title>` when it is inside an iframe of that title. A text is a fixed string or
   `{param: <param>}`. A param that chooses an option must have an `enum`.
   """
 
@@ -119,7 +120,7 @@ defmodule Aperture.MapFile do
         ident(name, at) ++
           keys(d, ~w(in click), ~w(in click), at) ++
           element(d["in"], @container_roles, :none, "#{at}: in", frame: true) ++
-          element(d["click"], @click_roles, :none, "#{at}: click", frame: false)
+          element(d["click"], @click_roles, :none, "#{at}: click", frame: false, text: true)
 
       {name, _} ->
         ["dismiss #{name} must be a mapping"]
@@ -156,7 +157,7 @@ defmodule Aperture.MapFile do
     list
     |> Enum.with_index(1)
     |> Enum.flat_map(fn {el, i} ->
-      element(el, @has_roles, :none, "#{at}: has #{i}", frame: true)
+      element(el, @has_roles, :none, "#{at}: has #{i}", frame: true, text: true)
     end)
   end
 
@@ -230,7 +231,7 @@ defmodule Aperture.MapFile do
     case Enum.at(s, 0) do
       {op, el} when is_map_key(@ops, op) ->
         {roles, extra} = @ops[op]
-        element(el, roles, params, at, frame: true, extra: extra)
+        element(el, roles, params, at, frame: true, extra: extra, text: op == "click")
 
       _ ->
         [bad_step(at)]
@@ -243,6 +244,16 @@ defmodule Aperture.MapFile do
 
   # An element: a role, exactly one of name / name_matches, perhaps a frame, and for a fill or a
   # select the text to type or choose. `params` is :none where a param is not allowed.
+  # An element with no role, found by its exact visible text. Only where a click can land.
+  defp element(%{"text" => t} = el, _roles, params, at, opts) do
+    if opts[:text] do
+      keys(el, ["text"] ++ if(opts[:frame], do: ["frame"], else: []), [], at) ++
+        text(t, params, "#{at}: text") ++ frame(el, at)
+    else
+      ["#{at}: text cannot find this kind of element; give a role and a name"]
+    end
+  end
+
   defp element(el, roles, params, at, opts) when is_map(el) do
     extra = opts[:extra]
 
@@ -260,14 +271,16 @@ defmodule Aperture.MapFile do
         {nil, nil} -> ["#{at}: needs name or name_matches"]
         _ -> ["#{at}: give name or name_matches, not both"]
       end ++
-      if(is_nil(el["frame"]) or (is_binary(el["frame"]) and el["frame"] != ""),
-        do: [],
-        else: ["#{at}: frame must be the frame's title"]
-      ) ++
+      frame(el, at) ++
       if(extra, do: text(el[extra], params, "#{at}: #{extra}"), else: [])
   end
 
   defp element(_, _, _, at, _), do: ["#{at} must be a mapping"]
+
+  defp frame(%{"frame" => f}, at) when not (is_binary(f) and f != ""),
+    do: ["#{at}: frame must be the frame's title"]
+
+  defp frame(_, _), do: []
 
   # A fixed string, or {param: <declared param>} where params are allowed.
   defp text(v, _params, _at) when is_binary(v) and v != "", do: []
@@ -308,7 +321,7 @@ defmodule Aperture.MapFile do
 
   defp uses_param?(step, p) do
     el = step["click"] || step["fill"] || step["select"]
-    is_map(el) and %{"param" => p} in [el["name"], el["value"], el["option"]]
+    is_map(el) and %{"param" => p} in [el["name"], el["value"], el["option"], el["text"]]
   end
 
   # --- small checks ---------------------------------------------------------------------------
@@ -428,6 +441,7 @@ defmodule Aperture.MapFile do
       role: el["role"],
       name: ref(el["name"]),
       name_re: el["name_matches"],
+      text: ref(el["text"]),
       frame: el["frame"]
     }
 

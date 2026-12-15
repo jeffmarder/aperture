@@ -232,6 +232,17 @@ defmodule Aperture.MapFileTest do
     assert errors(d <> @good) =~ ~s(dismiss x: click: unknown key "frame")
   end
 
+  test "a thing to click that has no role can be found by its exact text" do
+    assert {:ok, %{actions: %{"go" => %{steps: [%{op: "click", text: "Go", role: nil}]}}}} =
+             MapFile.parse(with_line("click: {role: link, name: Go}", "click: {text: Go}"))
+
+    assert errors(with_line("click: {role: link, name: Go}", "click: {text: Go, role: link}")) =~
+             ~s(unknown key "role")
+
+    assert errors(with_line("click: {role: link, name: Go}", "fill: {text: Go, value: x}")) =~
+             "text cannot find this kind of element"
+  end
+
   test "all errors are reported together" do
     assert {:error, errors} = MapFile.parse("aperture_map: 2\napp: 3\n")
     assert length(errors) >= 5

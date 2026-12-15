@@ -45,6 +45,12 @@ defmodule Aperture.Session do
 
   @impl true
   def init(_) do
+    # One run per start of the session. Every audit entry carries it, with the page's address.
+    Process.put(
+      :run,
+      "#{System.os_time(:millisecond)}-#{Base.encode16(:crypto.strong_rand_bytes(3), case: :lower)}"
+    )
+
     node = System.find_executable("node") || raise "node not found"
     script = Application.app_dir(:aperture, "priv/driver/driver.mjs")
 
@@ -312,6 +318,8 @@ defmodule Aperture.Session do
 
     case driver(s, %{op: "observe", frames: s.map.frames}) do
       {s, {:ok, %{"url" => url}} = obs} ->
+        Process.put(:url, url)
+
         {s, matched} =
           Enum.reduce(SiteMap.candidates(s.map, url), {s, []}, fn {name, has}, {s, acc} ->
             {s, ok?} = present?(s, has)
@@ -427,6 +435,7 @@ defmodule Aperture.Session do
   defp audit(entry) do
     File.mkdir_p!(".local")
 
-    File.write!(".local/audit.jsonl", Jason.encode!(Map.put(entry, :ts, now())) <> "\n", [:append])
+    entry = Map.merge(entry, %{ts: now(), run: Process.get(:run), url: Process.get(:url)})
+    File.write!(".local/audit.jsonl", Jason.encode!(entry) <> "\n", [:append])
   end
 end

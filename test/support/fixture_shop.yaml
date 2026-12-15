@@ -17,7 +17,7 @@ states:
     url: ^/shop/cart$
     actions: [back_to_catalog]
 
-# An action finds exactly one element by its role and accessible name, and clicks it.
+# An action finds exactly one element, by its role and accessible name where it has them.
 actions:
   open_item:
     description: Open a product's page from the catalog, by its exact name as shown.
@@ -26,7 +26,8 @@ actions:
     click: {role: link, name: {param: name}}
   add_to_cart:
     description: Add one of the product on this page to the cart.
-    click: {role: button, name: Add to Cart}
+    # On the page this is a paragraph with a click handler, not a button: it has no role to find.
+    click: {text: Add to Cart}
   back_to_catalog:
     description: Go back to the catalog.
     click: {role: link, name: Back to catalog}

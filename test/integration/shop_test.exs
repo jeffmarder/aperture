@@ -28,7 +28,18 @@ defmodule Aperture.Integration.ShopTest do
     assert {:ok, %{"state" => "item"}} = call(c, "open_item", %{name: "Oat Milk, 12-pack"})
     assert tools(c) == @all
     assert {:ok, _} = call(c, "add_to_cart")
-    assert %{"action" => "add_to_cart", "ok" => true, "steps_done" => 1} = last_audit()
+
+    assert %{
+             "action" => "add_to_cart",
+             "ok" => true,
+             "steps_done" => 1,
+             "run" => run,
+             "url" => url
+           } =
+             last_audit()
+
+    assert run =~ ~r/^\d+-[0-9a-f]{6}$/
+    assert url == "http://127.0.0.1:4748/shop/item/oat-milk"
 
     # Not in the map: not a tool. The shop has a "Place Order" button all the same.
     for name <- ~w(place_order click goto fill evaluate), do: assert({:error, _} = call(c, name))
