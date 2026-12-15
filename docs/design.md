@@ -34,11 +34,27 @@ A map describes one application surface, not one task.
 - A **commit** is an action that cannot be undone. It is marked in the map and waits for a person.
 
 Maps are plain data in YAML, checked by a strict validator, and kept in version control, so a change
-to what an agent may do is a reviewed diff. A map that does not validate stops the broker. A first
-draft of the format exists (`test/support/fixture_shop.yaml`); it can only click
-one element found by role and name, and it comes from a three-page fixture, which is too little to
-design from. Known hard part: real actions are often small procedures (go to a page, wait, dismiss
-a dialog, then click), not a single element and operation.
+to what an agent may do is a reviewed diff. A map that does not validate stops the broker.
+
+The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps):
+
+- A state is recognised by the page's path on the map's one origin and, optionally, by elements
+  that must be present (`has`). Exactly one state must match. None, or more than one, is unknown.
+- An action is one step or a short fixed list of steps. A step clicks an element or types a value
+  into a field. There is no other kind of step.
+- An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
+- A parameter is a string with a maximum length and, optionally, a pattern or a list of allowed values.
+- An action may say which states it leads to (`leads_to`). The broker waits for one of them.
+
+It comes from two small fixtures, which is still little to design from. Not covered: choosing from
+a select or a date picker, uploading a file, a step that depends on what the page shows (dismiss a
+dialog if there is one), frames, and anything a role and name cannot find.
+
+**Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
+then until the page reads the same twice, half a second apart. A page that changes later than that
+is returned stale; the agent can look again. The fixture desk showed why the second wait is needed:
+a search leads back to the state it started in, so the state alone could not tell the old list from
+the new one.
 
 **Every action in the map is listed as a tool on every page (decided).** A call the current page
 does not expose is refused by the broker and audited. So within the map, state is enforced by a
@@ -52,7 +68,7 @@ doing the task once is the intended next step. Open.
 ## The parts
 
 **Broker: Elixir/OTP (built, one session).** One supervised process per browser session. It owns the
-driver, recognises the state, decides the tool list, checks every call again itself, and writes the
+driver, recognises the state, checks every call against the map, and writes the
 audit log. MCP is served over Streamable HTTP with the `anubis_mcp` library.
 
 **Driver: Node and Playwright (built).** A child process on a port, one JSON line in and
@@ -98,10 +114,21 @@ What it taught:
 - A fixed tool list with refusals by the broker is reliable (8 of 8 runs in the container) and puts
   the refusals in the audit log.
 
+## What the second fixture showed
+
+2026-12-15. The fixture desk is a single-page app: three screens at one URL, drawn by script, each
+300 ms late. Its map needed states recognised by content, typing, multi-step actions and `leads_to`.
+
+- The integration tests pass against both fixtures (`mix test --include integration`).
+- Claude Code in the container created a ticket, searched for it and opened it in 3 of 3 runs, 7
+  turns each. Each run then tried the commit action (delete) and was refused. Nothing was deleted.
+- The first version waited only for the state an action leads to. The search test failed on it:
+  the reply carried the list from before the search. Hence the second wait above.
+
 ## Open
 
-- The map format beyond the first draft (typing, multi-step actions, recognising a state by page
-  content), and how maps are authored.
+- The map format beyond what two fixtures needed (see above for what is not covered), and how maps
+  are authored.
 - Licence. Note that `anubis_mcp` is LGPL-3.0.
 - What the agent may see: redacting parts of the page from its view is designed for and not started.
 - Sites that challenge automated browsers. Aperture does not try to pass as a person.

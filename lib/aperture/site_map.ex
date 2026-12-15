@@ -1,7 +1,7 @@
 defmodule Aperture.SiteMap do
   @moduledoc """
-  What a loaded map says: which state a URL is, which actions that state exposes, and whether a
-  given call may go ahead. Pure functions over the map; the session asks, then acts.
+  What a loaded map says: which states a URL could be, which actions a state exposes, and whether
+  a given call may go ahead. Pure functions over the map; the session asks, then acts.
   """
 
   @key {Aperture, :map}
@@ -9,8 +9,11 @@ defmodule Aperture.SiteMap do
   def put(map), do: :persistent_term.put(@key, map)
   def get, do: :persistent_term.get(@key)
 
-  @doc "The state a URL belongs to, or \"unknown\" (another origin or no match), which exposes nothing."
-  def recognise(map, url) do
+  @doc """
+  The states a URL could be: those on the map's origin whose path pattern matches, each with the
+  elements it requires on the page. Another origin, or no match, is the empty list.
+  """
+  def candidates(map, url) do
     uri = URI.parse(url || "")
 
     here =
@@ -18,13 +21,17 @@ defmodule Aperture.SiteMap do
         if(uri.port in [nil, 80, 443], do: "", else: ":#{uri.port}")
 
     if here == map.origin do
-      Enum.find_value(map.states, "unknown", fn {name, %{url: re}} ->
-        if Regex.match?(re, uri.path || ""), do: name
-      end)
+      for {name, %{url: re, has: has}} <- map.states,
+          Regex.match?(re, uri.path || ""),
+          do: {name, has}
     else
-      "unknown"
+      []
     end
   end
+
+  @doc "Exactly one matching state is that state. None, or more than one, is \"unknown\"."
+  def pick([name]), do: name
+  def pick(_), do: "unknown"
 
   def actions_in(_map, "unknown"), do: []
   def actions_in(map, state), do: map.states[state].actions
@@ -83,15 +90,16 @@ defmodule Aperture.SiteMap do
     end
   end
 
-  @doc "The driver's command for an action that passed check/4."
-  def command(action, args) do
-    name =
-      case action.act.name do
-        {:param, p} -> args[p]
-        other -> other
-      end
+  @doc "The driver's commands for an action that passed check/4, in order."
+  def commands(action, args), do: Enum.map(action.steps, &command(&1, args))
 
-    %{op: "click", role: action.act.role, name: name, name_re: action.act.name_re}
+  @doc "One driver command from a step or a required element, with arguments filled in."
+  def command(step, args \\ %{}) do
+    step
+    |> Map.new(fn
+      {k, {:param, p}} -> {k, args[p]}
+      kv -> kv
+    end)
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 end

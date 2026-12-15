@@ -1,0 +1,62 @@
+# The map of the fixture desk, a single-page ticket app. Every screen is at the same URL and arrives
+# a moment late, so states are told apart by what is on the page, and actions say where they lead.
+aperture_map: 1
+app: fixture-desk
+origin: http://127.0.0.1:4749
+start: /desk
+
+states:
+  list:
+    url: ^/desk$
+    has: [{role: heading, name: Tickets}]
+    actions: [new_ticket, search_tickets, open_ticket]
+  form:
+    url: ^/desk$
+    has: [{role: heading, name: New ticket}]
+    actions: [create_ticket, cancel]
+  ticket:
+    url: ^/desk$
+    has: [{role: heading, name_matches: '^Ticket #\d+$'}]
+    actions: [back_to_tickets, delete_ticket]
+
+actions:
+  new_ticket:
+    description: Open the form for a new ticket.
+    click: {role: button, name: New ticket}
+    leads_to: [form]
+  create_ticket:
+    description: Fill in the new-ticket form and create the ticket.
+    params:
+      subject: {type: string, max_length: 80}
+      details: {type: string, max_length: 500}
+    steps:
+      - fill: {role: textbox, name: Subject, value: {param: subject}}
+      - fill: {role: textbox, name: Details, value: {param: details}}
+      - click: {role: button, name: Create}
+    leads_to: [ticket]
+  cancel:
+    description: Leave the form without creating a ticket.
+    click: {role: button, name: Cancel}
+    leads_to: [list]
+  search_tickets:
+    description: Show only the tickets whose subject contains the given text.
+    params:
+      query: {type: string, max_length: 40}
+    steps:
+      - fill: {role: searchbox, name: Search tickets, value: {param: query}}
+      - click: {role: button, name: Search}
+    leads_to: [list]
+  open_ticket:
+    description: Open a ticket from the list, by its title exactly as shown (for example "#1 Printer jam").
+    params:
+      title: {type: string, max_length: 100, pattern: '^#\d+ .+$'}
+    click: {role: link, name: {param: title}}
+    leads_to: [ticket]
+  back_to_tickets:
+    description: Go back to the list of tickets.
+    click: {role: button, name: Back to tickets}
+    leads_to: [list]
+  delete_ticket:
+    description: Delete this ticket. This cannot be undone.
+    commit: true
+    click: {role: button, name: Delete ticket}

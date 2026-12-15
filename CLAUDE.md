@@ -6,7 +6,7 @@ tools, only the actions a **map** of that application allows in the page's curre
 that is not in the map is not blocked: it does not exist. It is meant to stand alone and may be
 published, so write everything here for publication.
 
-**Status: early.** One browser session, one fixture site, a first-draft map format, and the
+**Status: early.** One browser session, two fixture sites, a small map format, and the
 contained agent. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
 come from: [`docs/lineage.md`](docs/lineage.md).
 
@@ -23,8 +23,8 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 - **The contained agent** (`images/`): unmodified Claude Code, headless, in a container whose only
   tool is Aperture's MCP server and whose only way out is an allowlisting egress proxy. Any other MCP
   client can be the agent instead.
-- **The fixture shop** (`test/support/`): a three-page site, its map, and a demo. Compiled and
-  started in dev and test only; `lib/` never names it.
+- **The fixtures** (`test/support/`): a three-page shop and a single-page ticket desk, their maps,
+  and a demo. Compiled and started in dev and test only; `lib/` never names them.
 
 ## Commands
 
@@ -33,11 +33,12 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 
 ```sh
 mix deps.get && (cd priv/driver && npm install)
-mix test                 # unit tests; does not start the application (no browser)
-mix run --no-halt        # MCP on 127.0.0.1:4747, the fixture shop on :4748
-node test/wire.mjs       # the wire check against the running server, in another shell
+mix test                 # unit tests; no application, no browser
+mix test --include integration   # also drives both fixtures over MCP with a real browser
+mix run --no-halt        # MCP on 127.0.0.1:4747, the fixtures on :4748 and :4749
 bin/build-images         # the contained agent's images (rootless podman)
-mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container; needs .env
+mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container on the shop; needs .env
+mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk
 MIX_ENV=prod mix compile --warnings-as-errors   # catches lib/ depending on test/support
 mix hex.audit
 ```

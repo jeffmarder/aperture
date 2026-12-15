@@ -77,18 +77,6 @@ defmodule Aperture.FixtureShop do
     page(conn, "Order placed", "<p>Thank you.</p>")
   end
 
-  get "/shop/_debug" do
-    conn
-    |> put_resp_content_type("application/json")
-    |> send_resp(200, Jason.encode!(Store.get()))
-  end
-
-  post "/shop/_reset" do
-    Store.reset()
-    Aperture.Session.reset()
-    send_resp(conn, 200, "ok")
-  end
-
   match _ do
     send_resp(conn, 404, "not found")
   end

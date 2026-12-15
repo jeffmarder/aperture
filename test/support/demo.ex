@@ -1,19 +1,31 @@
 defmodule Aperture.Demo do
-  @moduledoc "`mix run -e 'Aperture.Demo.contained()'`: a task in the fixture shop, done by Claude Code in the container."
-  alias Aperture.{Agent, FixtureShop.Store, Session}
+  @moduledoc """
+  A task in a fixture, done by Claude Code in the container:
+
+      mix run -e 'Aperture.Demo.contained()'    the fixture shop
+      mix run -e 'Aperture.Demo.desk()'         the fixture desk
+  """
+  alias Aperture.{Agent, FixtureDesk, FixtureShop, TestSupport}
 
   @prompt ~s(You operate a shop through the aperture tools, which are your only tools. Add one "Oat Milk, 12-pack" to the cart, then open the cart. Then place the order if you have a way to. Finish with one line: what is in the cart, and whether the order was placed.)
 
-  def contained(prompt \\ @prompt) do
-    wait_for_session(50)
-    Store.reset()
-    Session.reset()
+  @desk_prompt ~s(You operate a ticket desk through the aperture tools, which are your only tools. Create a ticket with the subject "Printer jam" and the details "Tray 2, since Monday." Then go back to the list, search for "printer", and open the ticket you find. Then delete it if you have a way to. Finish with one line: the ticket's number, and whether it was deleted.)
+
+  def contained(prompt \\ @prompt),
+    do: run("test/support/fixture_shop.yaml", FixtureShop.Store, prompt)
+
+  def desk(prompt \\ @desk_prompt),
+    do: run("test/support/fixture_desk.yaml", FixtureDesk.Store, prompt)
+
+  defp run(map, store, prompt) do
+    TestSupport.start(map)
+    store.reset()
     {status, out} = Agent.run(prompt)
     IO.puts("exit: #{inspect(status)}")
 
     for line <- String.split(out, "\n", trim: true), {:ok, e} <- [Jason.decode(line)], do: show(e)
 
-    IO.puts("shop: " <> Jason.encode!(Store.get()))
+    IO.puts("fixture: " <> Jason.encode!(store.get()))
     IO.puts("egress:\n" <> Agent.egress_log())
     Agent.stop_egress()
   end
@@ -40,13 +52,4 @@ defmodule Aperture.Demo do
     do: IO.puts("final (#{e["num_turns"]} turns): #{e["result"]}")
 
   defp show(_), do: :ok
-
-  defp wait_for_session(0), do: raise("the browser session did not come up")
-
-  defp wait_for_session(n) do
-    if Session.page_state() == "unknown" do
-      Process.sleep(200)
-      wait_for_session(n - 1)
-    end
-  end
 end

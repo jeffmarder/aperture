@@ -1,0 +1,75 @@
+defmodule Aperture.Integration.DeskTest do
+  @moduledoc """
+  The broker over MCP, with a real browser, against the fixture desk: a single-page app where every
+  screen is at one URL and arrives late. One test: the steps depend on each other.
+  """
+  use ExUnit.Case, async: false
+  import Aperture.TestSupport
+  alias Aperture.FixtureDesk.Store
+
+  @moduletag :integration
+  @moduletag timeout: 120_000
+
+  test "states by page content, typing, steps, waiting for where an action leads" do
+    start("test/support/fixture_desk.yaml")
+    Store.reset()
+    c = connect()
+
+    assert tools(c) ==
+             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets)
+
+    # Three states share one URL; the heading tells them apart.
+    assert {:ok,
+            %{"state" => "list", "available" => ["new_ticket", "search_tickets", "open_ticket"]}} =
+             call(c, "look")
+
+    assert {:error, why} = call(c, "create_ticket", %{subject: "S", details: "D"})
+    assert why =~ "not available on this page (list)"
+
+    # The form is drawn 300 ms after the click; the reply waits for it.
+    assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
+
+    assert {:ok, %{"state" => "ticket", "page" => page}} =
+             call(c, "create_ticket", %{subject: "Printer jam", details: "Tray 2, since Monday."})
+
+    assert page =~ "Ticket #1"
+    assert page =~ "Tray 2, since Monday."
+
+    assert %{"action" => "create_ticket", "to" => "ticket", "ok" => true, "steps_done" => 3} =
+             last_audit()
+
+    assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday."}] =
+             Store.get().tickets
+
+    # A commit action is listed and refused: there is no approval gate yet.
+    assert {:error, held} = call(c, "delete_ticket")
+    assert held =~ "waits for a person"
+
+    assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
+    assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
+
+    assert {:ok, %{"state" => "ticket"}} =
+             call(c, "create_ticket", %{subject: "Door badge", details: "Lost."})
+
+    assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
+
+    assert {:ok, %{"state" => "list", "page" => found}} =
+             call(c, "search_tickets", %{query: "badge"})
+
+    assert found =~ "#2 Door badge"
+    refute found =~ "Printer jam"
+
+    # An argument outside its pattern is refused before the browser is touched.
+    assert {:error, pattern} = call(c, "open_ticket", %{title: "Door badge"})
+    assert pattern =~ "does not match the allowed pattern"
+
+    # An element that is not there is an error, never a guess; the audit says which step failed.
+    assert {:error, missing} = call(c, "open_ticket", %{title: "#9 No such ticket"})
+    assert missing =~ "found 0"
+    assert %{"action" => "open_ticket", "ok" => false, "steps_done" => 0} = last_audit()
+
+    assert {:ok, %{"state" => "ticket"}} = call(c, "open_ticket", %{title: "#2 Door badge"})
+
+    assert %{tickets: [_, _], deleted: []} = Store.get()
+  end
+end

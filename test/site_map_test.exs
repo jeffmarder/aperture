@@ -30,13 +30,36 @@ defmodule Aperture.SiteMapTest do
     {:ok, map: map}
   end
 
-  test "a URL is recognised by origin and path; anything else is unknown", %{map: map} do
-    assert SiteMap.recognise(map, "http://127.0.0.1:1/a") == "a"
-    assert SiteMap.recognise(map, "http://127.0.0.1:1/a/x") == "unknown"
-    assert SiteMap.recognise(map, "http://127.0.0.1:2/a") == "unknown"
-    assert SiteMap.recognise(map, "https://127.0.0.1:1/a") == "unknown"
-    assert SiteMap.recognise(map, "http://evil.example/a") == "unknown"
-    assert SiteMap.recognise(map, nil) == "unknown"
+  test "a URL's candidate states are those on the map's origin whose path matches", %{map: map} do
+    assert [{"a", []}] = SiteMap.candidates(map, "http://127.0.0.1:1/a")
+    assert [] = SiteMap.candidates(map, "http://127.0.0.1:1/a/x")
+    assert [] = SiteMap.candidates(map, "http://127.0.0.1:2/a")
+    assert [] = SiteMap.candidates(map, "https://127.0.0.1:1/a")
+    assert [] = SiteMap.candidates(map, "http://evil.example/a")
+    assert [] = SiteMap.candidates(map, nil)
+  end
+
+  test "exactly one matching state is the state; none or several is unknown" do
+    assert SiteMap.pick(["a"]) == "a"
+    assert SiteMap.pick([]) == "unknown"
+    assert SiteMap.pick(["a", "b"]) == "unknown"
+  end
+
+  test "states at one URL carry the elements that tell them apart" do
+    {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
+
+    names =
+      desk
+      |> SiteMap.candidates("http://127.0.0.1:4749/desk")
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort()
+
+    assert names == ["form", "list", "ticket"]
+
+    assert SiteMap.command(hd(desk.states["ticket"].has)) == %{
+             role: "heading",
+             name_re: "^Ticket #\\d+$"
+           }
   end
 
   test "an unknown page exposes nothing", %{map: map} do
@@ -65,11 +88,20 @@ defmodule Aperture.SiteMapTest do
     assert {:refuse, _} = SiteMap.check(map, "a", "open", %{"name" => "abc", "url" => "x"})
   end
 
-  test "the driver's command carries the argument, and nothing the map did not name", %{map: map} do
-    assert SiteMap.command(map.actions["open"], %{"name" => "abc"}) == %{
-             op: "click",
-             role: "link",
-             name: "abc"
-           }
+  test "the driver's commands carry the arguments, in order, and nothing the map did not name", %{
+    map: map
+  } do
+    assert SiteMap.commands(map.actions["open"], %{"name" => "abc"}) == [
+             %{op: "click", role: "link", name: "abc"}
+           ]
+
+    {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
+
+    assert SiteMap.commands(desk.actions["create_ticket"], %{"subject" => "S", "details" => "D"}) ==
+             [
+               %{op: "fill", role: "textbox", name: "Subject", value: "S"},
+               %{op: "fill", role: "textbox", name: "Details", value: "D"},
+               %{op: "click", role: "button", name: "Create"}
+             ]
   end
 end

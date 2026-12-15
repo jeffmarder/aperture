@@ -1,0 +1,123 @@
+defmodule Aperture.TestSupport do
+  @moduledoc "For integration tests: start the application on a given map, and talk MCP to it over HTTP."
+  alias Aperture.{MapFile, Session, SiteMap}
+
+  @finch __MODULE__.Finch
+
+  @doc "Starts the application if needed and restarts the browser session on `map_path`."
+  def start(map_path) do
+    {:ok, _} = Application.ensure_all_started(:aperture)
+    {:ok, _} = Application.ensure_all_started(:finch)
+
+    case Finch.start_link(name: @finch) do
+      {:ok, _} -> :ok
+      {:error, {:already_started, _}} -> :ok
+    end
+
+    SiteMap.put(MapFile.load!(map_path))
+    GenServer.stop(Session)
+    wait_ready(100)
+  end
+
+  defp wait_ready(0), do: raise("the browser session did not come up")
+
+  defp wait_ready(n) do
+    state =
+      try do
+        Session.page_state()
+      catch
+        :exit, _ -> "unknown"
+      end
+
+    if state == "unknown" do
+      Process.sleep(150)
+      wait_ready(n - 1)
+    end
+  end
+
+  @doc "An initialised MCP connection to the running broker."
+  def connect do
+    c = %{url: "http://127.0.0.1:#{Aperture.port()}/mcp", session: nil}
+
+    {c, %{"result" => _}} =
+      rpc(c, "initialize", %{
+        protocolVersion: "2025-06-18",
+        capabilities: %{},
+        clientInfo: %{name: "integration-test", version: "0"}
+      })
+
+    post(c, %{jsonrpc: "2.0", method: "notifications/initialized"})
+    c
+  end
+
+  @doc "The names of the tools the broker lists, sorted."
+  def tools(c) do
+    {_, %{"result" => %{"tools" => tools}}} = rpc(c, "tools/list", %{})
+    tools |> Enum.map(& &1["name"]) |> Enum.sort()
+  end
+
+  @doc "Calls a tool. {:ok, view} with the decoded reply, or {:error, text} for any refusal or failure."
+  def call(c, name, args \\ %{}) do
+    case rpc(c, "tools/call", %{name: name, arguments: args}) do
+      {_, %{"error" => e}} -> {:error, get_in(e, ["data", "message"]) || e["message"]}
+      {_, %{"result" => %{"isError" => true, "content" => [%{"text" => t} | _]}}} -> {:error, t}
+      {_, %{"result" => %{"content" => [%{"text" => t} | _]}}} -> {:ok, Jason.decode!(t)}
+    end
+  end
+
+  @doc "The last line of the audit log, decoded."
+  def last_audit do
+    ".local/audit.jsonl"
+    |> File.read!()
+    |> String.split("\n", trim: true)
+    |> List.last()
+    |> Jason.decode!()
+  end
+
+  defp rpc(c, method, params) do
+    {c, body} =
+      post(c, %{
+        jsonrpc: "2.0",
+        id: System.unique_integer([:positive]),
+        method: method,
+        params: params
+      })
+
+    {c, body}
+  end
+
+  defp post(c, message) do
+    headers =
+      [
+        {"content-type", "application/json"},
+        {"accept", "application/json, text/event-stream"},
+        {"mcp-protocol-version", "2025-06-18"}
+      ] ++ if(c.session, do: [{"mcp-session-id", c.session}], else: [])
+
+    {:ok, resp} =
+      Finch.build(:post, c.url, headers, Jason.encode!(message))
+      |> Finch.request(@finch, receive_timeout: 60_000)
+
+    session =
+      Enum.find_value(resp.headers, c.session, fn {k, v} -> if k == "mcp-session-id", do: v end)
+
+    {%{c | session: session}, decode(resp)}
+  end
+
+  # A reply is JSON, or an event stream whose last data line is the JSON.
+  defp decode(%{body: ""}), do: nil
+
+  defp decode(%{headers: headers, body: body}) do
+    if Enum.any?(headers, fn {k, v} -> k == "content-type" and v =~ "event-stream" end) do
+      body
+      |> String.split("\n")
+      |> Enum.filter(&String.starts_with?(&1, "data:"))
+      |> Enum.map(&String.trim(String.trim_leading(&1, "data:")))
+      |> Enum.reject(&(&1 == ""))
+      |> List.last()
+      |> Jason.decode!()
+    else
+      Jason.decode!(body)
+    end
+  end
+end

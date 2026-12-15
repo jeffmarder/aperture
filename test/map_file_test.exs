@@ -25,7 +25,7 @@ defmodule Aperture.MapFileTest do
   test "the fixture shop's map is valid" do
     assert {:ok, map} = MapFile.load("test/support/fixture_shop.yaml")
     assert Map.keys(map.actions) == ~w(add_to_cart back_to_catalog open_cart open_item)
-    assert map.actions["open_item"].act.name == {:param, "name"}
+    assert [%{op: "click", role: "link", name: {:param, "name"}}] = map.actions["open_item"].steps
   end
 
   test "a minimal map is valid" do
@@ -46,7 +46,7 @@ defmodule Aperture.MapFileTest do
   test "YAML's implicit typing does not slip through" do
     # This parser follows YAML 1.2: `no` stays the string "no" (checked here), while true, numbers
     # and ~ become other types, which the validator refuses wherever a string is expected.
-    assert {:ok, %{actions: %{"go" => %{act: %{name: "no"}}}}} =
+    assert {:ok, %{actions: %{"go" => %{steps: [%{name: "no"}]}}}} =
              MapFile.parse(with_line("name: Go}", "name: no}"))
 
     assert errors(with_line("name: Go}", "name: true}")) =~ "name must be a string"
@@ -98,6 +98,56 @@ defmodule Aperture.MapFileTest do
 
     assert errors(with_line("description: Go.", "description: Go.\n    commit: maybe")) =~
              "commit must be true or false"
+  end
+
+  test "the fixture desk's map is valid: content states, typing, steps, where actions lead" do
+    assert {:ok, map} = MapFile.load("test/support/fixture_desk.yaml")
+    assert [%{role: "heading", name: "Tickets"}] = map.states["list"].has
+    assert map.actions["create_ticket"].leads_to == ["ticket"]
+    assert map.actions["delete_ticket"].commit
+
+    assert [
+             %{op: "fill", value: {:param, "subject"}},
+             %{op: "fill"},
+             %{op: "click", name: "Create"}
+           ] =
+             map.actions["create_ticket"].steps
+  end
+
+  test "an action has exactly one of click, fill or steps" do
+    both =
+      with_line(
+        "click: {role: link, name: Go}",
+        "click: {role: link, name: Go}\n    fill: {role: textbox, name: A, value: b}"
+      )
+
+    assert errors(both) =~ "needs exactly one of click, fill or steps"
+
+    assert errors(with_line("click: {role: link, name: Go}", "steps: []")) =~
+             "steps must be a list of 1 to 10"
+
+    assert errors(with_line("click: {role: link, name: Go}", "steps: [{press: Enter}]")) =~
+             "a step is {click: ...} or {fill: ...}"
+  end
+
+  test "a fill needs a field role and a value" do
+    assert errors(with_line("click: {role: link, name: Go}", "fill: {role: textbox, name: A}")) =~
+             "value must be a string or {param: <name>}"
+
+    assert errors(
+             with_line("click: {role: link, name: Go}", "fill: {role: button, name: A, value: b}")
+           ) =~ "role must be one of textbox, searchbox"
+  end
+
+  test "leads_to and has name things that exist" do
+    assert errors(with_line("description: Go.", "description: Go.\n    leads_to: [nowhere]")) =~
+             ~s(leads_to names "nowhere")
+
+    assert errors(with_line("url: ^/a$,", "url: ^/a$, has: [{role: blink, name: X}],")) =~
+             "has 1: role must be one of"
+
+    assert errors(with_line("url: ^/a$,", "url: ^/a$, has: [],")) =~
+             "has must be a non-empty list"
   end
 
   test "all errors are reported together" do

@@ -30,7 +30,9 @@ defmodule Aperture.MixProject do
       {:bandit, "~> 1.0"},
       {:plug, "~> 1.0"},
       {:jason, "~> 1.0"},
-      {:yaml_elixir, "~> 2.13"}
+      {:yaml_elixir, "~> 2.13"},
+      # Already here through anubis_mcp; named because the integration tests use it as their HTTP client.
+      {:finch, "~> 0.25"}
     ]
   end
 end
