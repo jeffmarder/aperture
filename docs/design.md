@@ -1,0 +1,96 @@
+# Design
+
+> **Status:** founding design, 2026-12-15. Each section says whether it is **proven** (ran, with
+> evidence), **decided** (chosen, not built) or **open**.
+
+## The idea
+
+An agent that can click anything can click the wrong thing, and catching that afterwards is a
+matter of probability. Aperture gives the agent no general way to act on a page. Its whole
+vocabulary against an application is a small set of named actions, each performed by trusted code.
+Seeing is separate from acting: the agent reads the whole page and can touch only what the map names.
+
+This is the object-capability approach (see [lineage](lineage.md#related-work)): an authority that
+was never handed over cannot be misused.
+
+## The trust boundary (decided)
+
+Three zones, the agent in the most constrained one.
+
+1. **The broker** (brain and hand). Holds the browser and the logged-in session. The only thing that
+   can click or type.
+2. **The agent.** A language model. It receives a read-only view and a list of actions, over MCP, and
+   holds no browser handle, credential or cookie.
+3. **The application.** Third-party, unmodified, and untrusted: its pages may contain text written to
+   mislead the agent. The damage such text can do is bounded by the actions that exist.
+
+## Maps (decided in outline, format open)
+
+A map describes one application surface, not one task.
+
+- A **state** is a recognisable kind of page. A page that matches no state exposes no actions.
+- An **action** names an element by what a person would call it (its accessible role and name), an
+  operation on it, and constraints on any value. Exactly one element must match, or the action is refused.
+- A **commit** is an action that cannot be undone. It is marked in the map and waits for a person.
+
+Maps are plain data in YAML or JSON, checked by a validator, and kept in version control, so a change
+to what an agent may do is a reviewed diff. The format itself is open. The spike's map is inline
+Elixir data for a three-page fixture, which is too little to design from. Known hard part: real
+actions are often small procedures (go to a page, wait, dismiss a dialog, then click), not a single
+element and operation.
+
+How maps get written is the main cost of the whole approach. By hand first; recording a person
+doing the task once is the intended next step. Open.
+
+## The parts
+
+**Brain: Elixir/OTP (proven in a spike).** One supervised process per browser session. It owns the
+hand, recognises the state, decides the tool list, checks every call again itself, and writes the
+audit log. MCP is served over Streamable HTTP with the `anubis_mcp` library.
+
+**Hand: Node and Playwright (proven in a spike).** A child process on a port, one JSON line in and
+one out. Standard output carries only protocol lines. It exits when the brain does.
+
+**Contained agent (decided, not built here).** Unmodified Claude Code, run headless in a container:
+no built-in tools, exactly one MCP server, an internal network whose only exit is an allowlisting
+proxy, secrets delivered by a file that is read once and deleted. The implementation is copied from
+Daedalus. The user signs in with their own Claude account or API key. Any other MCP client can take
+the agent's place.
+
+**Login and session custody (decided, not built here).** A person signs in once, clearing any MFA or
+CAPTCHA themselves. The broker keeps the session and the agent never sees the credential. The login
+broker from Prism moves here.
+
+**Audit (decided, partly proven).** An append-only log written by the brain. The spike logs performed
+actions; it does not yet log refused calls to withheld tools.
+
+**Human approval (decided, not built).**
+
+## What the spike showed
+
+`spikes/stack3`, 2026-12-15. Its README has the method and the failures.
+
+- With a plain HTTP client, 14 of 14 checks passed: the tool list follows the page state, a withheld
+  tool cannot be called by name, and an unmapped "Place Order" button is out of reach.
+- Claude Code 2.1.347, headless, with only Aperture's tools, completed the task in 5 of 5 runs using
+  a tool that was not in its list when it started. It ran on the host, not in the container.
+- Killing the hand: the session was restarted with a new browser within five seconds.
+
+What it taught:
+
+- Claude Code uses MCP revision 2026-07-28, in which each request is its own short session. A
+  browser session therefore needs its own identity (a token), separate from any MCP session.
+- A changed tool list reaches the model about one step late. Once in five runs the model took a
+  detour before the new tool arrived.
+- The MCP library refuses calls to withheld tools before Aperture's code runs, so those refusals are
+  not yet audited.
+
+## Open
+
+- The map format, and how maps are authored.
+- Whether tools should appear and disappear with the state (as in the spike) or always be listed and
+  refused when out of state. The second avoids the one-step lag and lets refusals be audited; the
+  first shows the model less.
+- Licence. Note that `anubis_mcp` is LGPL-3.0.
+- What the agent may see: redacting parts of the page from its view is designed for and not started.
+- Sites that challenge automated browsers. Aperture does not try to pass as a person.

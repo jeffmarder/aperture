@@ -1,0 +1,18 @@
+# Local state and secrets (never committed)
+.local/
+.env
+.env.*
+.direnv/
+
+# Notes between the maintainer and their coding agent
+docs/private/
+
+# Build output and dependencies
+_build/
+deps/
+node_modules/
+erl_crash.dump
+
+# Editors
+.idea/
+.lsp/
