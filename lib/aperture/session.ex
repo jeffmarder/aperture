@@ -2,7 +2,12 @@ defmodule Aperture.Session do
   @moduledoc """
   One browser session: owns the driver (a Node/Playwright child on a Port), knows the current page
   state, and is the only place an action turns into browser commands. Every call is checked against
-  the map here, and every attempt, performed or refused, is written to the audit log.
+  the map here, and every attempt, performed, held or refused, is written to the audit log.
+
+  A commit action is not performed when it is called. It is held, with the page as it was, until a
+  person approves or refuses it (`decide/3`). While one is held nothing else can be done. The
+  caller waits a while for the decision; after that it is told the action is still held, and
+  `look` shows the outcome. A held action is lost if the session restarts: it is then not done.
   """
   use GenServer
   alias Aperture.SiteMap
@@ -16,9 +21,24 @@ defmodule Aperture.Session do
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   def page_state, do: GenServer.call(__MODULE__, :page_state, 60_000)
-  def look, do: GenServer.call(__MODULE__, :look, 60_000)
-  def perform(name, args), do: GenServer.call(__MODULE__, {:perform, name, args}, 60_000)
+  def look, do: GenServer.call(__MODULE__, :look, hold_wait_ms() + 60_000)
   def reset, do: GenServer.call(__MODULE__, :reset, 60_000)
+
+  def perform(name, args),
+    do: GenServer.call(__MODULE__, {:perform, name, args}, hold_wait_ms() + 60_000)
+
+  @doc "The action waiting for a person, or nil."
+  def held, do: GenServer.call(__MODULE__, :held, 60_000)
+
+  @doc "A person's decision on the held action `id`: :approve or :refuse. :ok, or {:error, :not_held}."
+  def decide(id, decision, by) when decision in [:approve, :refuse],
+    do: GenServer.call(__MODULE__, {:decide, id, decision, by}, 60_000)
+
+  @doc """
+  How long a caller waits for a person before it is told the action is still held. It must stay
+  well under the MCP library's request timeout (30 s by default), or the caller gets an error.
+  """
+  def hold_wait_ms, do: Application.get_env(:aperture, :hold_wait_ms, 20_000)
 
   @impl true
   def init(_) do
@@ -33,7 +53,8 @@ defmodule Aperture.Session do
         args: [script]
       ])
 
-    {:ok, %{port: port, map: SiteMap.get(), page_state: "unknown", seq: 0}, {:continue, :boot}}
+    s = %{port: port, map: SiteMap.get(), page_state: "unknown", seq: 0, held: nil, last: nil}
+    {:ok, s, {:continue, :boot}}
   end
 
   @impl true
@@ -44,6 +65,10 @@ defmodule Aperture.Session do
 
   @impl true
   def handle_call(:page_state, _from, s), do: {:reply, s.page_state, s}
+  def handle_call(:held, _from, s), do: {:reply, s.held && Map.delete(s.held, :waiters), s}
+
+  # While an action is held, a look waits for the decision like the call that asked for it.
+  def handle_call(:look, from, %{held: %{}} = s), do: {:noreply, wait(s, from, :look)}
 
   def handle_call(:look, _from, s) do
     {s, obs} = settle(s, [])
@@ -51,58 +76,165 @@ defmodule Aperture.Session do
   end
 
   def handle_call(:reset, _from, s) do
-    {s, obs} = goto_start(s)
+    {s, obs} =
+      goto_start(release(s, {:error, "the session was reset; the held action was not done"}))
+
     {:reply, view(s, obs), s}
   end
 
-  def handle_call({:perform, name, args}, _from, s) do
-    from = s.page_state
-    args = Map.new(args, fn {k, v} -> {to_string(k), v} end)
+  def handle_call({:perform, name, args}, _from, %{held: %{action: held}} = s) do
+    why = "#{held} is waiting for a person's decision; nothing else can be done until then"
+    audit(%{action: name, args: stringify(args), from: s.page_state, refused: why})
+    {:reply, {:error, why}, s}
+  end
 
-    case SiteMap.check(s.map, from, name, args) do
+  def handle_call({:perform, name, args}, from, s) do
+    args = stringify(args)
+
+    case SiteMap.check(s.map, s.page_state, name, args) do
       :ok ->
-        action = s.map.actions[name]
-        {s, done, failed} = run(s, SiteMap.commands(action, args), 0)
-        {s, obs} = settle(s, if(failed, do: [], else: action.leads_to))
-        {s, obs} = quiet(s, obs, System.monotonic_time(:millisecond) + @settle_ms)
-        astray = failed == nil and action.leads_to != [] and s.page_state not in action.leads_to
+        {s, reply} = execute(%{s | last: nil}, name, args, %{})
+        {:reply, reply, s}
 
-        audit(
-          %{
-            action: name,
-            args: args,
-            from: from,
-            to: s.page_state,
-            ok: failed == nil,
-            steps_done: done
-          }
-          |> put_if(failed, :error, failed)
-          |> put_if(astray, :expected, action.leads_to)
-        )
+      :hold ->
+        {s, obs, _} = recognise(s)
+        id = Base.url_encode64(:crypto.strong_rand_bytes(9))
 
-        cond do
-          failed ->
-            {:reply, {:error, "#{name} failed at step #{done + 1}: #{failed}"}, s}
+        held = %{
+          id: id,
+          action: name,
+          args: args,
+          from: s.page_state,
+          since: now(),
+          page: page_of(obs),
+          waiters: []
+        }
 
-          astray ->
-            {:reply,
-             {:ok, Map.put(view(s, obs), :note, "the page is not where #{name} should lead")}, s}
-
-          true ->
-            {:reply, {:ok, view(s, obs)}, s}
-        end
+        audit(%{action: name, args: args, from: s.page_state, held: id})
+        {:noreply, wait(%{s | held: held, last: nil}, from, :perform)}
 
       {:refuse, why} ->
-        audit(%{action: name, args: args, from: from, refused: why})
+        audit(%{action: name, args: args, from: s.page_state, refused: why})
         {:reply, {:error, why}, s}
     end
   end
+
+  def handle_call({:decide, id, decision, by}, _from, %{held: %{id: id} = held} = s) do
+    mark = %{held: id, decision: to_string(decision), by: by}
+
+    {s, reply} =
+      case decision do
+        :refuse ->
+          audit(Map.merge(%{action: held.action, args: held.args, from: held.from}, mark))
+          {s, {:error, "a person refused #{held.action}; it was not done"}}
+
+        :approve ->
+          # The approval was for the page the person was shown. If it is another state now, stop.
+          {s, _obs, state} = recognise(s)
+
+          if state == held.from do
+            execute(s, held.action, held.args, mark)
+          else
+            why = "#{held.action} was approved, but the page changed (#{state}); it was not done"
+
+            audit(
+              Map.merge(%{action: held.action, args: held.args, from: state, refused: why}, mark)
+            )
+
+            {%{s | page_state: state}, {:error, why}}
+          end
+      end
+
+    outcome =
+      case reply do
+        {:ok, _} -> "approved and done"
+        {:error, why} -> why
+      end
+
+    s = release(%{s | last: %{action: held.action, outcome: outcome}}, reply)
+    {:reply, :ok, s}
+  end
+
+  def handle_call({:decide, _, _, _}, _from, s), do: {:reply, {:error, :not_held}, s}
 
   @impl true
   def handle_info({port, {:exit_status, code}}, %{port: port} = s),
     do: {:stop, {:driver_exited, code}, s}
 
+  # A caller has waited long enough: tell it the action is still held.
+  def handle_info({:wait_over, ref}, %{held: %{waiters: waiters} = held} = s) do
+    case List.keytake(waiters, ref, 0) do
+      {{_, from, kind}, rest} ->
+        view = view(s, nil)
+        GenServer.reply(from, if(kind == :look, do: view, else: {:ok, view}))
+        {:noreply, %{s | held: %{held | waiters: rest}}}
+
+      nil ->
+        {:noreply, s}
+    end
+  end
+
   def handle_info(_other, s), do: {:noreply, s}
+
+  # --- holding --------------------------------------------------------------------------------
+
+  defp wait(%{held: held} = s, from, kind) do
+    ref = make_ref()
+    Process.send_after(self(), {:wait_over, ref}, hold_wait_ms())
+    %{s | held: %{held | waiters: held.waiters ++ [{ref, from, kind}]}}
+  end
+
+  # The held action is over: answer everyone who was waiting on it.
+  defp release(%{held: nil} = s, _reply), do: s
+
+  defp release(%{held: held} = s, reply) do
+    s = %{s | held: nil}
+
+    looked =
+      if Enum.any?(held.waiters, &(elem(&1, 2) == :look)), do: view(s, elem(recognise(s), 1))
+
+    for {_ref, from, kind} <- held.waiters,
+        do: GenServer.reply(from, if(kind == :look, do: looked, else: reply))
+
+    s
+  end
+
+  # --- acting ---------------------------------------------------------------------------------
+
+  # Runs an action that has passed every check. `mark` is added to its audit entry.
+  defp execute(s, name, args, mark) do
+    from = s.page_state
+    action = s.map.actions[name]
+    {s, done, failed} = run(s, SiteMap.commands(action, args), 0)
+    {s, obs} = settle(s, if(failed, do: [], else: action.leads_to))
+    {s, obs} = quiet(s, obs, System.monotonic_time(:millisecond) + @settle_ms)
+    astray = failed == nil and action.leads_to != [] and s.page_state not in action.leads_to
+
+    audit(
+      %{
+        action: name,
+        args: args,
+        from: from,
+        to: s.page_state,
+        ok: failed == nil,
+        steps_done: done
+      }
+      |> Map.merge(mark)
+      |> put_if(failed, :error, failed)
+      |> put_if(astray, :expected, action.leads_to)
+    )
+
+    cond do
+      failed ->
+        {s, {:error, "#{name} failed at step #{done + 1}: #{failed}"}}
+
+      astray ->
+        {s, {:ok, Map.put(view(s, obs), :note, "the page is not where #{name} should lead")}}
+
+      true ->
+        {s, {:ok, view(s, obs)}}
+    end
+  end
 
   # The steps of one action, in order, stopping at the first that fails.
   defp run(s, [], done), do: {s, done, nil}
@@ -175,14 +307,34 @@ defmodule Aperture.Session do
     end)
   end
 
-  defp view(s, {:ok, obs}),
-    do: %{
+  # What the agent is shown. While an action is held nothing is available.
+  defp view(%{held: %{} = held} = s, _obs) do
+    %{
       state: s.page_state,
-      available: SiteMap.actions_in(s.map, s.page_state),
-      page: obs["aria"]
+      available: [],
+      held: Map.take(held, [:action, :args, :since]),
+      note:
+        "#{held.action} is waiting for a person's approval and has not been done. Nothing else can be done until they decide. Call look to wait for the decision."
     }
+  end
+
+  defp view(s, {:ok, obs}) do
+    put_if(
+      %{
+        state: s.page_state,
+        available: SiteMap.actions_in(s.map, s.page_state),
+        page: obs["aria"]
+      },
+      s.last,
+      :last_decision,
+      s.last
+    )
+  end
 
   defp view(s, {:error, why}), do: %{state: s.page_state, available: [], error: why}
+
+  defp page_of({:ok, obs}), do: obs["aria"]
+  defp page_of(_), do: nil
 
   # One command, one reply line. The driver's stdout carries only protocol lines.
   defp driver(s, cmd) do
@@ -209,12 +361,16 @@ defmodule Aperture.Session do
     {%{s | seq: id}, res}
   end
 
+  defp stringify(args), do: Map.new(args, fn {k, v} -> {to_string(k), v} end)
+
   defp put_if(map, falsy, _k, _v) when falsy in [nil, false], do: map
   defp put_if(map, _, k, v), do: Map.put(map, k, v)
 
+  defp now, do: DateTime.utc_now() |> DateTime.to_iso8601()
+
   defp audit(entry) do
-    line = Jason.encode!(Map.put(entry, :ts, DateTime.utc_now() |> DateTime.to_iso8601()))
     File.mkdir_p!(".local")
-    File.write!(".local/audit.jsonl", line <> "\n", [:append])
+
+    File.write!(".local/audit.jsonl", Jason.encode!(Map.put(entry, :ts, now())) <> "\n", [:append])
   end
 end

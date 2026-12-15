@@ -65,6 +65,49 @@ defmodule Aperture.TestSupport do
     end
   end
 
+  @doc """
+  Waits for an action to be held, then approves or refuses it through the approval page, as a
+  person would. Returns the held action. `after_ms` is how long the person takes.
+  """
+  def decide_when_held(decision, after_ms \\ 0, tries \\ 200)
+      when decision in [:approve, :refuse] do
+    case Aperture.Session.held() do
+      nil when tries > 0 ->
+        Process.sleep(100)
+        decide_when_held(decision, after_ms, tries - 1)
+
+      nil ->
+        raise "nothing was held"
+
+      held ->
+        Process.sleep(after_ms)
+        303 = approvals_post(%{t: Aperture.Approvals.token(), id: held.id, decision: decision})
+        held
+    end
+  end
+
+  @doc "POSTs a form to the approval page; returns the status."
+  def approvals_post(form) do
+    {:ok, resp} =
+      Finch.build(
+        :post,
+        "http://127.0.0.1:#{Aperture.Approvals.port()}/decide",
+        [{"content-type", "application/x-www-form-urlencoded"}],
+        URI.encode_query(form)
+      )
+      |> Finch.request(@finch)
+
+    resp.status
+  end
+
+  @doc "GETs the approval page with the token; returns its HTML."
+  def approvals_page do
+    {:ok, %{status: 200, body: body}} =
+      Finch.build(:get, Aperture.Approvals.url()) |> Finch.request(@finch)
+
+    body
+  end
+
   @doc "The last line of the audit log, decoded."
   def last_audit do
     ".local/audit.jsonl"

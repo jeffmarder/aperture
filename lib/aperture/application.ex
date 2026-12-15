@@ -6,6 +6,7 @@ defmodule Aperture.Application do
   def start(_type, _args) do
     # A map that does not validate stops the application here, with every error listed.
     Aperture.SiteMap.put(Aperture.MapFile.load!(Aperture.map_path()))
+    Aperture.Approvals.init_token()
 
     # Development and test add the fixture shop here (config/config.exs); production adds nothing.
     children =
@@ -15,6 +16,8 @@ defmodule Aperture.Application do
           # MCP for clients on this machine.
           {Bandit, plug: Aperture.Endpoint, port: Aperture.port(), ip: {127, 0, 0, 1}},
           Aperture.Session,
+          # Where a person approves or refuses held commit actions.
+          Aperture.Approvals,
           # MCP for the contained agent, through the egress container's relay.
           Supervisor.child_spec(
             {Bandit, plug: Aperture.AgentEndpoint, ip: {:local, agent_socket()}, port: 0},

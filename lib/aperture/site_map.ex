@@ -36,7 +36,7 @@ defmodule Aperture.SiteMap do
   def actions_in(_map, "unknown"), do: []
   def actions_in(map, state), do: map.states[state].actions
 
-  @doc ":ok, or {:refuse, reason}. Every reason is safe to show the agent."
+  @doc ":ok, :hold (a commit action, which waits for a person) or {:refuse, reason}. Every reason is safe to show the agent."
   def check(map, state, name, args) do
     action = map.actions[name]
     here = actions_in(map, state)
@@ -49,12 +49,9 @@ defmodule Aperture.SiteMap do
         {:refuse,
          "#{name} is not available on this page (#{state}). Available here: #{Enum.join(here, ", ")}"}
 
-      action.commit ->
-        {:refuse,
-         "#{name} cannot be undone and waits for a person's approval, which is not built yet"}
-
       true ->
-        check_args(action.params, args)
+        # A commit is held for a person, and only once its arguments have passed.
+        with :ok <- check_args(action.params, args), do: if(action.commit, do: :hold, else: :ok)
     end
   end
 

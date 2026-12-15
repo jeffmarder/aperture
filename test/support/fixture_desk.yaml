@@ -60,3 +60,4 @@ actions:
     description: Delete this ticket. This cannot be undone.
     commit: true
     click: {role: button, name: Delete ticket}
+    leads_to: [list]

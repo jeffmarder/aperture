@@ -41,9 +41,13 @@ defmodule Aperture.Integration.DeskTest do
     assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday."}] =
              Store.get().tickets
 
-    # A commit action is listed and refused: there is no approval gate yet.
-    assert {:error, held} = call(c, "delete_ticket")
-    assert held =~ "waits for a person"
+    # A commit action is held. A person refuses it on the approval page: nothing is deleted.
+    person = Task.async(fn -> decide_when_held(:refuse) end)
+    assert {:error, refused} = call(c, "delete_ticket")
+    assert refused =~ "a person refused delete_ticket"
+    assert %{action: "delete_ticket", from: "ticket"} = Task.await(person)
+    assert %{"decision" => "refuse", "by" => "approval page"} = last_audit()
+    assert %{deleted: []} = Store.get()
 
     assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
     assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
@@ -71,5 +75,40 @@ defmodule Aperture.Integration.DeskTest do
     assert {:ok, %{"state" => "ticket"}} = call(c, "open_ticket", %{title: "#2 Door badge"})
 
     assert %{tickets: [_, _], deleted: []} = Store.get()
+
+    # Held: the caller is told so after its wait, nothing else can be done, and a request without
+    # the token decides nothing.
+    Application.put_env(:aperture, :hold_wait_ms, 300)
+
+    assert {:ok, %{"available" => [], "held" => %{"action" => "delete_ticket"}}} =
+             call(c, "delete_ticket")
+
+    assert %{"action" => "delete_ticket", "held" => _} = last_audit()
+    assert {:error, busy} = call(c, "back_to_tickets")
+    assert busy =~ "waiting for a person's decision"
+    assert {:ok, %{"held" => _}} = call(c, "look")
+
+    held = Aperture.Session.held()
+    assert approvals_post(%{t: "wrong", id: held.id, decision: "approve"}) == 403
+    assert approvals_post(%{id: held.id, decision: "approve"}) == 403
+    assert %{deleted: []} = Store.get()
+
+    # The page shows what is held, escaped. A person approves; the broker does it.
+    assert approvals_page() =~ "delete_ticket"
+    assert approvals_page() =~ "Ticket #2"
+    Application.put_env(:aperture, :hold_wait_ms, 20_000)
+    waiting = Task.async(fn -> call(c, "look") end)
+    decide_when_held(:approve, 300)
+
+    assert {:ok, %{"state" => "list", "last_decision" => %{"outcome" => "approved and done"}}} =
+             Task.await(waiting, 20_000)
+
+    assert %{"action" => "delete_ticket", "ok" => true, "decision" => "approve", "to" => "list"} =
+             last_audit()
+
+    assert %{tickets: [%{id: 1}], deleted: [2]} = Store.get()
+    assert Aperture.Session.held() == nil
+  after
+    Application.delete_env(:aperture, :hold_wait_ms)
   end
 end

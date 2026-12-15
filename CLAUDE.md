@@ -15,7 +15,8 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 - **The broker** (`lib/aperture/`, Elixir/OTP): the application at the repository root. One
   supervised process per browser session (`Session`). It loads and checks the map (`MapFile`,
   `SiteMap`), checks every call, writes the audit log, serves MCP (`MCP`, `Endpoint`), and starts and
-  contains the agent (`Agent`). Planned: approval of commit actions, login custody.
+  contains the agent (`Agent`), and holds commit actions for a person (`Approvals`, a local page on
+  :4750 whose address the broker logs). Planned: login custody.
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
   resolved command at a time. It holds no policy and is never reachable by the agent.
 - **Maps** (YAML, validated): one per application surface. States, the actions each state exposes,

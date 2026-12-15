@@ -88,7 +88,20 @@ broker from Prism moves here.
 performed and refused action. A call to a name that is not in the map at all is rejected by the MCP
 library first and is not yet logged.
 
-**Human approval (decided, not built).**
+**Human approval (built, first version).** A commit action is not performed when the agent calls
+it. The broker holds it, with the page as it was, and does nothing else for that session until a
+person approves or refuses it on a local page (`Aperture.Approvals`, its own loopback port). On
+approval the broker performs the action itself, if the page is still in the state it was held in.
+
+- The page's address carries a token made at start-up and logged by the broker. Without it the
+  site being driven, which runs in a browser on the same machine, could approve its own action.
+- The agent's call waits 20 seconds for the decision, then is told the action is still held. A
+  `look` waits the same way. The wait has to stay under the MCP library's 30-second request
+  timeout: a 30-second wait gave the agent an internal error.
+- A held action stays held after the agent has gone, and can still be approved.
+- A held action is lost if the session restarts. It is then not done.
+- Not built: who approved (there is no sign-in), approval from another machine, a notice to the
+  person that something is waiting, and more than one held action.
 
 ## What the spike showed
 
@@ -122,6 +135,9 @@ What it taught:
 - The integration tests pass against both fixtures (`mix test --include integration`).
 - Claude Code in the container created a ticket, searched for it and opened it in 3 of 3 runs, 7
   turns each. Each run then tried the commit action (delete) and was refused. Nothing was deleted.
+- With the approval gate, and a script standing in for the person: approved after 20 s, the ticket
+  was deleted and the agent reported it; refused, it was not deleted and the agent said so; no
+  decision for 45 s, the agent waited through two 20-second waits and reported the action as held.
 - The first version waited only for the state an action leads to. The search test failed on it:
   the reply carried the list from before the search. Hence the second wait above.
 

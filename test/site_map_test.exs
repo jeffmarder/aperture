@@ -74,9 +74,12 @@ defmodule Aperture.SiteMapTest do
     assert {:refuse, "there is no action called goto"} = SiteMap.check(map, "a", "goto", %{})
   end
 
-  test "a commit action is refused even where it is exposed", %{map: map} do
-    assert {:refuse, why} = SiteMap.check(map, "a", "pay", %{})
-    assert why =~ "waits for a person"
+  test "a commit action is held for a person where it is exposed, and refused elsewhere", %{
+    map: map
+  } do
+    assert :hold = SiteMap.check(map, "a", "pay", %{})
+    assert {:refuse, _} = SiteMap.check(map, "a", "pay", %{"extra" => "x"})
+    assert {:refuse, _} = SiteMap.check(map, "b", "pay", %{})
   end
 
   test "arguments are checked against the map", %{map: map} do

@@ -3,7 +3,8 @@ defmodule Aperture.Demo do
   A task in a fixture, done by Claude Code in the container:
 
       mix run -e 'Aperture.Demo.contained()'    the fixture shop
-      mix run -e 'Aperture.Demo.desk()'         the fixture desk
+      mix run -e 'Aperture.Demo.desk()'         the fixture desk; approve its delete on the page the broker logs
+      mix run -e 'Aperture.Demo.desk(:approve, 20_000)'   the same, with a stand-in for the person
   """
   alias Aperture.{Agent, FixtureDesk, FixtureShop, TestSupport}
 
@@ -14,8 +15,10 @@ defmodule Aperture.Demo do
   def contained(prompt \\ @prompt),
     do: run("test/support/fixture_shop.yaml", FixtureShop.Store, prompt)
 
-  def desk(prompt \\ @desk_prompt),
-    do: run("test/support/fixture_desk.yaml", FixtureDesk.Store, prompt)
+  def desk(decision \\ nil, after_ms \\ 0) do
+    if decision, do: Task.start(fn -> TestSupport.decide_when_held(decision, after_ms, 3_000) end)
+    run("test/support/fixture_desk.yaml", FixtureDesk.Store, @desk_prompt)
+  end
 
   defp run(map, store, prompt) do
     TestSupport.start(map)
