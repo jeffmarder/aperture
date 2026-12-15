@@ -108,7 +108,17 @@ defmodule Aperture.Integration.DeskTest do
 
     assert %{tickets: [%{id: 1}], deleted: [2]} = Store.get()
     assert Aperture.Session.held() == nil
+
+    # Nobody decides: the held action is refused when it expires.
+    assert {:ok, %{"state" => "ticket"}} = call(c, "open_ticket", %{title: "#1 Printer jam"})
+    Application.put_env(:aperture, :hold_expiry_ms, 400)
+    assert {:error, expired} = call(c, "delete_ticket")
+    assert expired =~ "waited too long"
+    assert %{"action" => "delete_ticket", "refused" => _} = last_audit()
+    assert Aperture.Session.held() == nil
+    assert %{tickets: [%{id: 1}], deleted: [2]} = Store.get()
   after
     Application.delete_env(:aperture, :hold_wait_ms)
+    Application.delete_env(:aperture, :hold_expiry_ms)
   end
 end

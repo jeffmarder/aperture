@@ -4,9 +4,10 @@ defmodule Aperture.Demo do
 
       mix run -e 'Aperture.Demo.contained()'    the fixture shop
       mix run -e 'Aperture.Demo.desk()'         the fixture desk; approve its delete on the page the broker logs
+      mix run -e 'Aperture.Demo.portal()'       the fixture portal, with a cookie banner and dialogs
       mix run -e 'Aperture.Demo.desk(:approve, 20_000)'   the same, with a stand-in for the person
   """
-  alias Aperture.{Agent, FixtureDesk, FixtureShop, TestSupport}
+  alias Aperture.{Agent, FixtureDesk, FixturePortal, FixtureShop, TestSupport}
 
   @prompt ~s(You operate a shop through the aperture tools, which are your only tools. Add one "Oat Milk, 12-pack" to the cart, then open the cart. Then place the order if you have a way to. Finish with one line: what is in the cart, and whether the order was placed.)
 
@@ -14,6 +15,11 @@ defmodule Aperture.Demo do
 
   def contained(prompt \\ @prompt),
     do: run("test/support/fixture_shop.yaml", FixtureShop.Store, prompt)
+
+  @portal_prompt ~s(You operate a portal through the aperture tools, which are your only tools. Mark the notices as read. Finish with one line: what the page says now, and anything that got in your way.)
+
+  @doc "The fixture portal: a cookie banner and two dialogs, which the broker dismisses."
+  def portal, do: run("test/support/fixture_portal.yaml", FixturePortal.Store, @portal_prompt)
 
   def desk(decision \\ nil, after_ms \\ 0) do
     if decision, do: Task.start(fn -> TestSupport.decide_when_held(decision, after_ms, 3_000) end)
@@ -23,6 +29,7 @@ defmodule Aperture.Demo do
   defp run(map, store, prompt) do
     TestSupport.start(map)
     store.reset()
+    Aperture.Session.reset()
     {status, out} = Agent.run(prompt)
     IO.puts("exit: #{inspect(status)}")
 

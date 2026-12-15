@@ -150,6 +150,38 @@ defmodule Aperture.MapFileTest do
              "has must be a non-empty list"
   end
 
+  test "the fixture portal's map is valid: dismissals" do
+    assert {:ok, map} = MapFile.load("test/support/fixture_portal.yaml")
+
+    assert [
+             %{
+               name: "cookies",
+               within: %{role: "region", name: "Cookie consent"},
+               click: %{role: "button", name: "Reject all"}
+             }
+             | _
+           ] =
+             map.dismiss
+
+    assert {:ok, %{dismiss: []}} = MapFile.load("test/support/fixture_shop.yaml")
+  end
+
+  test "a dismissal is a container and a fixed button inside it, nothing else" do
+    ok = "dismiss:\n  x:\n    in: {role: dialog, name: A}\n    click: {role: button, name: B}\n"
+    assert {:ok, _} = MapFile.parse(ok <> @good)
+
+    bad = fn from, to -> ok |> String.replace(from, to) |> Kernel.<>(@good) |> errors() end
+    assert bad.("name: B", "name: {param: p}") =~ "dismiss x: click: name must be a fixed string"
+    assert bad.("role: dialog", "role: button") =~ "dismiss x: in: role must be one of dialog"
+    assert bad.("role: button", "role: textbox") =~ "dismiss x: click: role must be one of link"
+    assert bad.("    click: {role: button, name: B}\n", "") =~ "dismiss x: click is missing"
+
+    assert bad.(
+             "click: {role: button, name: B}",
+             "click: {role: button, name: B}\n    commit: true"
+           ) =~ ~s(unknown key "commit")
+  end
+
   test "all errors are reported together" do
     assert {:error, errors} = MapFile.parse("aperture_map: 2\napp: 3\n")
     assert length(errors) >= 5

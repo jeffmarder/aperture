@@ -12,7 +12,7 @@ call. Actions that cannot be undone wait for a person, and every attempt is writ
 
 The cost of this is real: Aperture works only on applications someone has mapped.
 
-> **Status (2026-12-15): early, not usable yet.** It drives two fixture sites in this repository
+> **Status (2026-12-15): early, not usable yet.** It drives three fixture sites in this repository
 > through one browser session, with a small map format, and it can run Claude Code as a
 > contained agent. It has not been pointed at a real site. See [docs/design.md](docs/design.md).
 

@@ -6,7 +6,7 @@ tools, only the actions a **map** of that application allows in the page's curre
 that is not in the map is not blocked: it does not exist. It is meant to stand alone and may be
 published, so write everything here for publication.
 
-**Status: early.** One browser session, two fixture sites, a small map format, and the
+**Status: early.** One browser session, three fixture sites, a small map format, and the
 contained agent. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
 come from: [`docs/lineage.md`](docs/lineage.md).
 
@@ -24,8 +24,8 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 - **The contained agent** (`images/`): unmodified Claude Code, headless, in a container whose only
   tool is Aperture's MCP server and whose only way out is an allowlisting egress proxy. Any other MCP
   client can be the agent instead.
-- **The fixtures** (`test/support/`): a three-page shop and a single-page ticket desk, their maps,
-  and a demo. Compiled and started in dev and test only; `lib/` never names them.
+- **The fixtures** (`test/support/`): a three-page shop, a single-page ticket desk and a portal
+  with a cookie banner and dialogs, their maps, and a demo. Compiled and started in dev and test only; `lib/` never names them.
 
 ## Commands
 
@@ -35,8 +35,8 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 ```sh
 mix deps.get && (cd priv/driver && npm install)
 mix test                 # unit tests; no application, no browser
-mix test --include integration   # also drives both fixtures over MCP with a real browser
-mix run --no-halt        # MCP on 127.0.0.1:4747, the fixtures on :4748 and :4749
+mix test --include integration   # also drives the fixtures over MCP with a real browser
+mix run --no-halt        # MCP on 127.0.0.1:4747, the fixtures on :4748, :4749 and :4751
 bin/build-images         # the contained agent's images (rootless podman)
 mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container on the shop; needs .env
 mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk

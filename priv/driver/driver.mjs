@@ -8,10 +8,12 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const page = await (await browser.newContext()).newPage();
 
 const observe = async () => ({ url: page.url(), aria: await page.locator('body').ariaSnapshot() });
-const find = ({ role, name, name_re }) => {
+const by = (base, { role, name, name_re }) => {
   if (!role || !(name || name_re)) throw new Error('an element needs a role and a name');
-  return page.getByRole(role, name_re ? { name: new RegExp(name_re) } : { name, exact: true });
+  return base.getByRole(role, name_re ? { name: new RegExp(name_re) } : { name, exact: true });
 };
+// With `within`, the element is looked for only inside that container.
+const find = (cmd) => by(cmd.within ? by(page, cmd.within) : page, cmd);
 // Exactly one element, or an error. Waits a little for it to appear; more than one fails at once.
 const one = async (cmd) => {
   const loc = find(cmd);

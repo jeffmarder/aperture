@@ -1,0 +1,33 @@
+# The map of the fixture portal: one page with a cookie banner, a newsletter dialog that opens late,
+# and a survey dialog that opens after the one action. The broker dismisses all three by itself.
+aperture_map: 1
+app: fixture-portal
+origin: http://127.0.0.1:4751
+start: /portal
+
+dismiss:
+  cookies:
+    in: {role: region, name: Cookie consent}
+    click: {role: button, name: Reject all}
+  newsletter:
+    in: {role: dialog, name: Newsletter}
+    click: {role: button, name: No thanks}
+  survey:
+    in: {role: dialog, name: Quick survey}
+    click: {role: button, name: Close}
+
+states:
+  inbox:
+    url: ^/portal$
+    has: [{role: heading, name: Portal}]
+    actions: [mark_as_read]
+  done:
+    url: ^/portal$
+    has: [{role: heading, name: All caught up}]
+    actions: []
+
+actions:
+  mark_as_read:
+    description: Mark every notice as read.
+    click: {role: button, name: Mark as read}
+    leads_to: [done]

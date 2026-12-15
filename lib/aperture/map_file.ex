@@ -11,6 +11,10 @@ defmodule Aperture.MapFile do
       app: <name>
       origin: <scheme://host[:port]>     the only origin a page may be on
       start: </path>
+      dismiss:                           optional: things the broker gets out of the way by itself
+        <name>:
+          in: {role, name | name_matches}      the banner or dialog
+          click: {role, name | name_matches}   one button inside it; never a param
       states:
         <state>:
           url: <anchored pattern for the path>
@@ -35,6 +39,7 @@ defmodule Aperture.MapFile do
   @has_roles ~w(heading link button textbox searchbox form dialog table list navigation main region alert status)
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
   @reserved ~w(look)
+  @container_roles ~w(dialog alertdialog region banner complementary form)
   @max_steps 10
 
   @doc "Returns {:ok, map} or {:error, [message]}."
@@ -61,7 +66,8 @@ defmodule Aperture.MapFile do
   end
 
   def validate(doc) do
-    top = ~w(aperture_map app origin start states actions)
+    required = ~w(aperture_map app origin start states actions)
+    top = ["dismiss" | required]
     states = if is_map(doc["states"]), do: doc["states"], else: %{}
     actions = if is_map(doc["actions"]), do: doc["actions"], else: %{}
 
@@ -71,7 +77,8 @@ defmodule Aperture.MapFile do
       |> Enum.flat_map(&if(is_map(&1) and is_list(&1["actions"]), do: &1["actions"], else: []))
 
     errors =
-      keys(doc, top, top, "the map") ++
+      keys(doc, top, required, "the map") ++
+        dismiss(doc["dismiss"]) ++
         if(doc["aperture_map"] == @version, do: [], else: ["aperture_map must be #{@version}"]) ++
         string(doc["app"], "app") ++
         origin(doc["origin"]) ++
@@ -91,6 +98,41 @@ defmodule Aperture.MapFile do
 
     if errors == [], do: {:ok, build(doc)}, else: {:error, errors}
   end
+
+  # --- dismissals -----------------------------------------------------------------------------
+
+  defp dismiss(nil), do: []
+
+  defp dismiss(m) when is_map(m) and m != %{} do
+    Enum.flat_map(m, fn
+      {name, d} when is_map(d) ->
+        at = "dismiss #{name}"
+
+        ident(name, at) ++
+          keys(d, ~w(in click), ~w(in click), at) ++
+          element(
+            d["in"],
+            @container_roles,
+            :none,
+            ~w(role name name_matches),
+            "#{at}: in",
+            false
+          ) ++
+          element(
+            d["click"],
+            @click_roles,
+            :none,
+            ~w(role name name_matches),
+            "#{at}: click",
+            false
+          )
+
+      {name, _} ->
+        ["dismiss #{name} must be a mapping"]
+    end)
+  end
+
+  defp dismiss(_), do: ["dismiss must be a non-empty mapping"]
 
   # --- states ---------------------------------------------------------------------------------
 
@@ -210,9 +252,10 @@ defmodule Aperture.MapFile do
   # A fixed string, or {param: <declared param>}.
   defp text(v, _params, _at) when is_binary(v) and v != "", do: []
 
-  defp text(%{"param" => p} = m, params, at) when map_size(m) == 1,
+  defp text(%{"param" => p} = m, params, at) when map_size(m) == 1 and is_map(params),
     do: if(is_map_key(params, p), do: [], else: ["#{at}: param #{inspect(p)} is not declared"])
 
+  defp text(_, :none, at), do: ["#{at} must be a fixed string"]
   defp text(_, _, at), do: ["#{at} must be a string or {param: <name>}"]
 
   defp param(p, spec, at) when is_map(spec) do
@@ -308,6 +351,10 @@ defmodule Aperture.MapFile do
       app: doc["app"],
       origin: doc["origin"],
       start: doc["start"],
+      dismiss:
+        for {name, d} <- Enum.sort(doc["dismiss"] || %{}) do
+          %{name: name, within: target(d["in"]), click: target(d["click"])}
+        end,
       states:
         Map.new(doc["states"], fn {n, s} ->
           {n,

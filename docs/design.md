@@ -45,10 +45,22 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 - An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
 - A parameter is a string with a maximum length and, optionally, a pattern or a list of allowed values.
 - An action may say which states it leads to (`leads_to`). The broker waits for one of them.
+- The map may list dismissals (`dismiss`): a container, such as a cookie banner or a dialog, and
+  one button inside it. See below.
 
-It comes from two small fixtures, which is still little to design from. Not covered: choosing from
-a select or a date picker, uploading a file, a step that depends on what the page shows (dismiss a
-dialog if there is one), frames, and anything a role and name cannot find.
+It comes from three small fixtures, which is still little to design from. Not covered yet, and
+needed: choosing from a select or a date picker, uploading a file, and frames. Also not covered:
+anything a role and name cannot find.
+
+**Dismissals are run by the broker, not asked for by the agent.** Before it reads a page or acts
+on it, the broker looks for each listed container and, if it is there, clicks the listed button
+inside it. A dismissal is not a tool and takes nothing from the agent. The button is looked for
+only inside its container, so a button of the same name elsewhere on the page is not clicked; the
+fixture portal has one to prove it. Each dismissal is in the audit log. One that cannot be done
+(no such button, or more than one) is recorded once and left, and the page is then read as it is.
+Limits: the container must have a role and an accessible name, which many cookie banners lack;
+nothing inside a frame is reached; and which button to click (reject or accept) is the map
+author's choice, made once for everyone.
 
 **Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
 then until the page reads the same twice, half a second apart. A page that changes later than that
@@ -98,7 +110,8 @@ approval the broker performs the action itself, if the page is still in the stat
 - The agent's call waits 20 seconds for the decision, then is told the action is still held. A
   `look` waits the same way. The wait has to stay under the MCP library's 30-second request
   timeout: a 30-second wait gave the agent an internal error.
-- A held action stays held after the agent has gone, and can still be approved.
+- A held action stays held after the agent has gone, and can still be approved, for ten minutes
+  (a setting). After that it is refused without a person.
 - A held action is lost if the session restarts. It is then not done.
 - Not built: who approved (there is no sign-in), approval from another machine, a notice to the
   person that something is waiting, and more than one held action.
@@ -140,6 +153,17 @@ What it taught:
   decision for 45 s, the agent waited through two 20-second waits and reported the action as held.
 - The first version waited only for the state an action leads to. The search test failed on it:
   the reply carried the list from before the search. Hence the second wait above.
+
+## What the third fixture showed
+
+2026-12-15. The fixture portal has a cookie banner, a newsletter dialog that opens 400 ms after the
+page, a survey dialog that opens after its one action, and a second "Reject all" button outside
+the banner.
+
+- The integration test passes: all three were dismissed, in order, the other "Reject all" was
+  never clicked, and the dialogs never appeared in what the agent was shown.
+- Claude Code in the container marked the notices as read in 2 of 2 runs (3 and 4 turns) and
+  reported that nothing got in its way.
 
 ## Open
 

@@ -85,7 +85,8 @@ defmodule Aperture.Approvals do
     layout("", """
     <h2>#{esc(held.action)}</h2>
     <p>#{esc(description)}</p>
-    <p>The agent asked for this on the page “#{esc(held.from)}” at #{esc(held.since)}. It cannot be undone.</p>
+    <p>The agent asked for this on the page “#{esc(held.from)}” at #{esc(held.since)}. It cannot be undone.
+    If nobody decides by #{esc(held.expires)}, it is refused.</p>
     <table>#{args}</table>
     <form method="post" action="/decide">
       <input type="hidden" name="t" value="#{esc(token())}">

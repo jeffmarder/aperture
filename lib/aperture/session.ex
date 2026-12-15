@@ -40,6 +40,9 @@ defmodule Aperture.Session do
   """
   def hold_wait_ms, do: Application.get_env(:aperture, :hold_wait_ms, 20_000)
 
+  @doc "How long an action stays held. After that it is refused without a person."
+  def hold_expiry_ms, do: Application.get_env(:aperture, :hold_expiry_ms, 600_000)
+
   @impl true
   def init(_) do
     node = System.find_executable("node") || raise "node not found"
@@ -53,7 +56,16 @@ defmodule Aperture.Session do
         args: [script]
       ])
 
-    s = %{port: port, map: SiteMap.get(), page_state: "unknown", seq: 0, held: nil, last: nil}
+    s = %{
+      port: port,
+      map: SiteMap.get(),
+      page_state: "unknown",
+      seq: 0,
+      held: nil,
+      last: nil,
+      stuck: MapSet.new()
+    }
+
     {:ok, s, {:continue, :boot}}
   end
 
@@ -106,11 +118,16 @@ defmodule Aperture.Session do
           args: args,
           from: s.page_state,
           since: now(),
+          expires:
+            DateTime.utc_now()
+            |> DateTime.add(hold_expiry_ms(), :millisecond)
+            |> DateTime.to_iso8601(),
           page: page_of(obs),
           waiters: []
         }
 
         audit(%{action: name, args: args, from: s.page_state, held: id})
+        Process.send_after(self(), {:hold_expired, id}, hold_expiry_ms())
         {:noreply, wait(%{s | held: held, last: nil}, from, :perform)}
 
       {:refuse, why} ->
@@ -174,6 +191,13 @@ defmodule Aperture.Session do
     end
   end
 
+  # Nobody decided in time: the held action is refused.
+  def handle_info({:hold_expired, id}, %{held: %{id: id} = held} = s) do
+    why = "#{held.action} waited too long for a person's decision and was not done"
+    audit(%{action: held.action, args: held.args, from: held.from, held: id, refused: why})
+    {:noreply, release(%{s | last: %{action: held.action, outcome: why}}, {:error, why})}
+  end
+
   def handle_info(_other, s), do: {:noreply, s}
 
   # --- holding --------------------------------------------------------------------------------
@@ -205,6 +229,7 @@ defmodule Aperture.Session do
   defp execute(s, name, args, mark) do
     from = s.page_state
     action = s.map.actions[name]
+    s = clear(s)
     {s, done, failed} = run(s, SiteMap.commands(action, args), 0)
     {s, obs} = settle(s, if(failed, do: [], else: action.leads_to))
     {s, obs} = quiet(s, obs, System.monotonic_time(:millisecond) + @settle_ms)
@@ -283,6 +308,8 @@ defmodule Aperture.Session do
 
   # Which state the page is now: its URL picks the candidates, the elements each requires decide.
   defp recognise(s) do
+    s = clear(s)
+
     case driver(s, %{op: "observe"}) do
       {s, {:ok, %{"url" => url}} = obs} ->
         {s, matched} =
@@ -296,6 +323,35 @@ defmodule Aperture.Session do
       {s, obs} ->
         {s, obs, "unknown"}
     end
+  end
+
+  # Gets the map's dismissals out of the way: for each one whose container is on the page, clicks
+  # its one button inside that container. Nobody asks for this; the map lists it and the audit log
+  # records it. A dismissal that cannot be done is recorded once and left.
+  defp clear(s, rounds \\ 5)
+  defp clear(s, 0), do: s
+
+  defp clear(s, rounds) do
+    {s, clicked?} =
+      Enum.reduce(s.map.dismiss, {s, false}, fn d, {s, any?} ->
+        within = SiteMap.command(d.within)
+
+        with {s, {:ok, %{"count" => 1}}} <- driver(s, Map.put(within, :op, "count")),
+             cmd = Map.merge(SiteMap.command(d.click), %{op: "click", within: within, wait_ms: 0}),
+             {s, {:ok, _}} <- driver(s, cmd) do
+          audit(%{dismiss: d.name, ok: true})
+          {%{s | stuck: MapSet.delete(s.stuck, d.name)}, true}
+        else
+          {s, {:ok, %{"count" => _}}} ->
+            {%{s | stuck: MapSet.delete(s.stuck, d.name)}, any?}
+
+          {s, {:error, why}} ->
+            if d.name not in s.stuck, do: audit(%{dismiss: d.name, ok: false, error: why})
+            {%{s | stuck: MapSet.put(s.stuck, d.name)}, any?}
+        end
+      end)
+
+    if clicked?, do: clear(s, rounds - 1), else: s
   end
 
   defp present?(s, has) do
