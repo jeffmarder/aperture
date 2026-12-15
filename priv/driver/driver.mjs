@@ -1,4 +1,4 @@
-// The hand: a Playwright browser that does what it is told, one JSON line in, one JSON line out.
+// The driver: a Playwright browser that does what it is told, one JSON line in, one JSON line out.
 // It holds no policy. STDOUT carries only protocol lines; anything else goes to STDERR.
 import { chromium } from 'playwright-core';
 import readline from 'node:readline';

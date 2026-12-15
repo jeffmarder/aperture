@@ -1,16 +1,16 @@
-defmodule ApertureSpike.MCP do
+defmodule Aperture.MCP do
   @moduledoc """
   The MCP face of a session. Every action in the map is a tool, on every page, and the list never
   changes: the session refuses (and audits) a call the current page does not expose. Anything not
   in the map is not a tool at all.
 
   The list used to follow the page state. Claude Code picked the change up a step late, and in the
-  container most runs failed for it (spikes/stack3/README.md).
+  container most runs failed for it (docs/spikes/stack3.md).
   """
-  use Anubis.Server, name: "aperture-spike", version: "0.0.0", capabilities: [:tools]
+  use Anubis.Server, name: "aperture", version: "0.0.0", capabilities: [:tools]
 
   alias Anubis.Server.Response
-  alias ApertureSpike.{Session, SiteMap}
+  alias Aperture.{Session, SiteMap}
 
   @impl true
   def init(_client_info, frame) do

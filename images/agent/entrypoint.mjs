@@ -1,6 +1,6 @@
 // The contained agent's entrypoint: read /run/aperture/secrets.json ONCE and delete it, so nothing
 // later in the container can read it back; write the MCP config (it carries the MCP token) where only
-// this user can read it; then run Claude Code with the controls the brain passed as this container's
+// this user can read it; then run Claude Code with the controls the broker passed as this container's
 // arguments. The Claude credential goes into Claude Code's own environment and nowhere else: never
 // argv, never the container's configured env (`podman inspect`).
 import { spawn } from 'node:child_process'

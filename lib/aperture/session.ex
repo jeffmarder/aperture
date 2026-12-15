@@ -1,11 +1,11 @@
-defmodule ApertureSpike.Session do
+defmodule Aperture.Session do
   @moduledoc """
-  One browser session: owns the hand (a Node/Playwright child on a Port), knows the current page
+  One browser session: owns the driver (a Node/Playwright child on a Port), knows the current page
   state, and is the only place an action turns into a browser command. Every call is checked against
   the map here, and every attempt, performed or refused, is written to the audit log.
   """
   use GenServer
-  alias ApertureSpike.SiteMap
+  alias Aperture.SiteMap
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
   def page_state, do: GenServer.call(__MODULE__, :page_state, 60_000)
@@ -16,14 +16,14 @@ defmodule ApertureSpike.Session do
   @impl true
   def init(_) do
     node = System.find_executable("node") || raise "node not found"
-    hand = Path.expand("hand/hand.mjs", File.cwd!())
+    script = Application.app_dir(:aperture, "priv/driver/driver.mjs")
 
     port =
       Port.open({:spawn_executable, node}, [
         :binary,
         :exit_status,
         {:line, 4_000_000},
-        args: [hand]
+        args: [script]
       ])
 
     {:ok, %{port: port, map: SiteMap.get(), page_state: "unknown", seq: 0}, {:continue, :boot}}
@@ -39,7 +39,7 @@ defmodule ApertureSpike.Session do
   def handle_call(:page_state, _from, s), do: {:reply, s.page_state, s}
 
   def handle_call(:look, _from, s) do
-    {s, res} = hand(s, %{op: "observe"})
+    {s, res} = driver(s, %{op: "observe"})
     s = settle(s, res)
     {:reply, view(s, res), s}
   end
@@ -55,7 +55,7 @@ defmodule ApertureSpike.Session do
 
     case SiteMap.check(s.map, from, name, args) do
       :ok ->
-        {s, res} = hand(s, SiteMap.command(s.map.actions[name], args))
+        {s, res} = driver(s, SiteMap.command(s.map.actions[name], args))
         s = settle(s, res)
 
         audit(%{
@@ -79,12 +79,12 @@ defmodule ApertureSpike.Session do
 
   @impl true
   def handle_info({port, {:exit_status, code}}, %{port: port} = s),
-    do: {:stop, {:hand_exited, code}, s}
+    do: {:stop, {:driver_exited, code}, s}
 
   def handle_info(_other, s), do: {:noreply, s}
 
   defp goto_start(s) do
-    {s, res} = hand(s, %{op: "goto", url: s.map.origin <> s.map.start})
+    {s, res} = driver(s, %{op: "goto", url: s.map.origin <> s.map.start})
     {settle(s, res), res}
   end
 
@@ -100,8 +100,8 @@ defmodule ApertureSpike.Session do
 
   defp view(s, {:error, why}), do: %{state: s.page_state, available: [], error: why}
 
-  # One command, one reply line. The hand's stdout carries only protocol lines.
-  defp hand(s, cmd) do
+  # One command, one reply line. The driver's stdout carries only protocol lines.
+  defp driver(s, cmd) do
     id = s.seq + 1
     port = s.port
     Port.command(port, [Jason.encode!(Map.put(cmd, :id, id)), "\n"])
@@ -112,14 +112,14 @@ defmodule ApertureSpike.Session do
           case Jason.decode(line) do
             {:ok, %{"id" => ^id, "ok" => true} = m} -> {:ok, m}
             {:ok, %{"id" => ^id, "error" => e}} -> {:error, e}
-            other -> {:error, "bad reply from the hand: #{inspect(other)}"}
+            other -> {:error, "bad reply from the driver: #{inspect(other)}"}
           end
 
         {^port, {:exit_status, code}} ->
           send(self(), {port, {:exit_status, code}})
-          {:error, "the hand exited (#{code})"}
+          {:error, "the driver exited (#{code})"}
       after
-        30_000 -> {:error, "the hand timed out"}
+        30_000 -> {:error, "the driver timed out"}
       end
 
     {%{s | seq: id}, res}

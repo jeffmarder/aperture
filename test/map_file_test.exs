@@ -1,6 +1,6 @@
-defmodule ApertureSpike.MapFileTest do
+defmodule Aperture.MapFileTest do
   use ExUnit.Case, async: true
-  alias ApertureSpike.MapFile
+  alias Aperture.MapFile
 
   @good """
   aperture_map: 1
@@ -23,7 +23,7 @@ defmodule ApertureSpike.MapFileTest do
   defp with_line(old, new), do: String.replace(@good, old, new)
 
   test "the fixture shop's map is valid" do
-    assert {:ok, map} = MapFile.load("maps/fixture-shop.yaml")
+    assert {:ok, map} = MapFile.load("test/support/fixture_shop.yaml")
     assert Map.keys(map.actions) == ~w(add_to_cart back_to_catalog open_cart open_item)
     assert map.actions["open_item"].act.name == {:param, "name"}
   end

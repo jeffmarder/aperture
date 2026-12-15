@@ -3,4 +3,4 @@
 set -eu
 cd "$(dirname "$0")/.."
 podman build -t localhost/aperture-egress:1 images/egress
-podman build -t localhost/aperture-worker:2.1.347 -f images/worker/Dockerfile .
+podman build -t localhost/aperture-agent:2.1.347 -f images/agent/Dockerfile .

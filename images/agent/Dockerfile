@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # The Aperture contained agent: Anthropic's unmodified Claude Code, headless, in a container with no
-# browser. Copied from Daedalus's builder worker (see docs/lineage.md). The brain drives `claude` over
+# browser. Copied from Daedalus's builder worker (see docs/lineage.md). The broker drives `claude` over
 # this container's stdio and passes Claude Code's own controls as the command's arguments; this image
 # adds only the PreToolUse hook (baked, read-only) and the entrypoint that reads the secrets file once
 # and deletes it. Build from the repository root with bin/build-images.
@@ -9,7 +9,7 @@
 # ships the fix. Pinned by digest.
 FROM docker.io/library/node:22-trixie-slim@sha256:b0ea3309e53992217c31c10aea3ef3ce47c3fffba7416a1e4a5a60b60373b1ed
 
-# Pin Claude Code to the version the checks ran against (spikes/stack3/README.md). Bump deliberately
+# Pin Claude Code to the version the checks ran against (docs/spikes/stack3.md). Bump deliberately
 # and re-run them.
 ARG CLAUDE_CODE_VERSION=2.1.347
 
@@ -26,8 +26,8 @@ RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 RUN echo "only-built-dependencies[]=@anthropic-ai/claude-code" > /root/.npmrc
 RUN pnpm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && chmod -R a+rX /pnpm
 
-COPY images/worker/deny-other-tools.mjs /opt/aperture/deny-other-tools.mjs
-COPY images/worker/entrypoint.mjs /opt/aperture/entrypoint.mjs
+COPY images/agent/deny-other-tools.mjs /opt/aperture/deny-other-tools.mjs
+COPY images/agent/entrypoint.mjs /opt/aperture/entrypoint.mjs
 RUN chmod 0444 /opt/aperture/*.mjs
 
 USER node

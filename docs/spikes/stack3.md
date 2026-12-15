@@ -1,4 +1,9 @@
-# Spike: Elixir brain, Node hand (stack 3)
+# Spike: an Elixir broker with a Node driver ("stack 3")
+
+> A record, 2026-12-15. The spike's code was promoted to the repository root afterwards and this
+> file moved here from the spike's own directory, so the paths and module names below are the
+> spike's (`ApertureSpike.*`, `hand/`), as they were at commit 614e248. The spike called the broker
+> "the brain" and the driver "the hand".
 
 Started as one question: can an Elixir MCP server expose a browser, driven through a Node/Playwright
 child, as a fixed set of named actions, and does real Claude Code work with it? It has since grown

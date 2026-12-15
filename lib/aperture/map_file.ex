@@ -1,4 +1,4 @@
-defmodule ApertureSpike.MapFile do
+defmodule Aperture.MapFile do
   @moduledoc """
   Reads and checks a map file. Strict on purpose: an unknown key, a value of the wrong type, an
   unanchored pattern or a name used and not defined is an error, and all errors are reported

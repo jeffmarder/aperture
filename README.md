@@ -12,18 +12,17 @@ call. Actions that cannot be undone wait for a person, and every attempt is writ
 
 The cost of this is real: Aperture works only on applications someone has mapped.
 
-> **Status (2026-12-15): founding.** There is a design and one spike, and no usable software yet.
-> The spike (`spikes/stack3`) shows an Elixir MCP server whose tool list follows the page state of a
-> browser driven by a Node/Playwright child process, and Claude Code picking those changes up.
-> See [docs/design.md](docs/design.md).
+> **Status (2026-12-15): early, not usable yet.** It drives one fixture site in this repository
+> through one browser session, with a first-draft map format, and it can run Claude Code as a
+> contained agent. It has not been pointed at a real site. See [docs/design.md](docs/design.md).
 
 ## How it fits together
 
     agent (any MCP client, or the built-in contained Claude Code)
         |  MCP: a read-only view, and the actions this state allows
-    brain (Elixir): sessions, the map, checks, approval, audit
+    broker (Elixir): sessions, the map, checks, approval, audit
         |  one resolved command at a time
-    hand (Node + Playwright): the browser
+    driver (Node + Playwright): the browser
         |
     the web application, unmodified
 

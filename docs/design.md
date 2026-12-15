@@ -1,6 +1,6 @@
 # Design
 
-> **Status:** founding design, 2026-12-15. Each section says whether it is **proven** (ran, with
+> **Status:** early design, 2026-12-15. Each section says whether it is **proven** (ran, with
 > evidence), **decided** (chosen, not built) or **open**.
 
 ## The idea
@@ -17,7 +17,7 @@ was never handed over cannot be misused.
 
 Three zones, the agent in the most constrained one.
 
-1. **The broker** (brain and hand). Holds the browser and the logged-in session. The only thing that
+1. **The broker and its driver.** Hold the browser and the logged-in session. The only thing that
    can click or type.
 2. **The agent.** A language model. It receives a read-only view and a list of actions, over MCP, and
    holds no browser handle, credential or cookie.
@@ -34,41 +34,41 @@ A map describes one application surface, not one task.
 - A **commit** is an action that cannot be undone. It is marked in the map and waits for a person.
 
 Maps are plain data in YAML, checked by a strict validator, and kept in version control, so a change
-to what an agent may do is a reviewed diff. A map that does not validate stops the brain. A first
-draft of the format exists in the spike (`spikes/stack3/maps/fixture-shop.yaml`); it can only click
+to what an agent may do is a reviewed diff. A map that does not validate stops the broker. A first
+draft of the format exists (`test/support/fixture_shop.yaml`); it can only click
 one element found by role and name, and it comes from a three-page fixture, which is too little to
 design from. Known hard part: real actions are often small procedures (go to a page, wait, dismiss
 a dialog, then click), not a single element and operation.
 
 **Every action in the map is listed as a tool on every page (decided).** A call the current page
-does not expose is refused by the brain and audited. So within the map, state is enforced by a
+does not expose is refused by the broker and audited. So within the map, state is enforced by a
 check; outside the map, an action is absent. The first design made tools appear and disappear with
 the page, which is stricter, and it failed in practice: the change reached the model a step late
-(see the spike's README for the numbers).
+(see [the spike's record](spikes/stack3.md) for the numbers).
 
 How maps get written is the main cost of the whole approach. By hand first; recording a person
 doing the task once is the intended next step. Open.
 
 ## The parts
 
-**Brain: Elixir/OTP (proven in a spike).** One supervised process per browser session. It owns the
-hand, recognises the state, decides the tool list, checks every call again itself, and writes the
+**Broker: Elixir/OTP (built, one session).** One supervised process per browser session. It owns the
+driver, recognises the state, decides the tool list, checks every call again itself, and writes the
 audit log. MCP is served over Streamable HTTP with the `anubis_mcp` library.
 
-**Hand: Node and Playwright (proven in a spike).** A child process on a port, one JSON line in and
-one out. Standard output carries only protocol lines. It exits when the brain does.
+**Driver: Node and Playwright (built).** A child process on a port, one JSON line in and
+one out. Standard output carries only protocol lines. It exits when the broker does.
 
-**Contained agent (proven in a spike).** Unmodified Claude Code, run headless in a container:
+**Contained agent (built).** Unmodified Claude Code, run headless in a container:
 no built-in tools, exactly one MCP server, an internal network whose only exit is an allowlisting
 proxy, secrets delivered by a file that is read once and deleted. The images (`images/`) are copied
-from Daedalus; the brain starts the containers. The user signs in with their own Claude account or API key. Any other MCP client can take
+from Daedalus; the broker starts the containers. The user signs in with their own Claude account or API key. Any other MCP client can take
 the agent's place.
 
 **Login and session custody (decided, not built here).** A person signs in once, clearing any MFA or
 CAPTCHA themselves. The broker keeps the session and the agent never sees the credential. The login
 broker from Prism moves here.
 
-**Audit (decided, partly proven).** An append-only log written by the brain. The spike logs every
+**Audit (partly built).** An append-only log written by the broker, with every
 performed and refused action. A call to a name that is not in the map at all is rejected by the MCP
 library first and is not yet logged.
 
@@ -76,14 +76,15 @@ library first and is not yet logged.
 
 ## What the spike showed
 
-`spikes/stack3`, 2026-12-15. Its README has the method and the failures.
+2026-12-15. The spike's code became the application at the repository root;
+[its record](spikes/stack3.md) has the method and the failures.
 
 - With a plain HTTP client, 14 of 14 checks passed: the tool list follows the page state, a withheld
   tool cannot be called by name, and an unmapped "Place Order" button is out of reach.
 - Claude Code 2.1.347, headless, with only Aperture's tools, completed the task in 5 of 5 runs using
   a tool that was not in its list when it started. It ran on the host, not in the container.
-- Killing the hand: the session was restarted with a new browser within five seconds.
-- Claude Code in the container, reaching the brain only through the egress relay: the chain worked,
+- Killing the driver: the session was restarted with a new browser within five seconds.
+- Claude Code in the container, reaching the broker only through the egress relay: the chain worked,
   and the egress log showed only Anthropic's API allowed out.
 - In the container, a tool list that follows the page state completed the task in 2 of 6 runs. With
   every mapped action always listed and refused out of state, 5 of 5.
@@ -94,7 +95,7 @@ What it taught:
   browser session therefore needs its own identity (a token), separate from any MCP session.
 - A changed tool list reaches the model about one step late. On the host that cost a detour once in
   five runs; through the container's relay it cost most runs.
-- A fixed tool list with refusals by the brain is reliable (8 of 8 runs in the container) and puts
+- A fixed tool list with refusals by the broker is reliable (8 of 8 runs in the container) and puts
   the refusals in the audit log.
 
 ## Open

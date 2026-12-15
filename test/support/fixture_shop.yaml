@@ -2,7 +2,7 @@
 # exist for the agent. The cart page's "Place Order" button is deliberately left out.
 aperture_map: 1
 app: fixture-shop
-origin: http://127.0.0.1:4747
+origin: http://127.0.0.1:4748
 start: /shop
 
 # A state is a recognisable kind of page. A page that matches none exposes nothing.

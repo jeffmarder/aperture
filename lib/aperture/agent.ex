@@ -1,8 +1,8 @@
-defmodule ApertureSpike.Worker do
+defmodule Aperture.Agent do
   @moduledoc """
   Starts the contained agent: unmodified Claude Code in a container on an internal network with no
   DNS, whose only ways out are the egress container's CONNECT proxy (Anthropic's API, passed through
-  undecrypted) and its relay to the brain's MCP socket. Ported from Daedalus's conductor
+  undecrypted) and its relay to the broker's MCP socket. Ported from Daedalus's conductor
   (container.ts and worker.ts); see docs/lineage.md.
   """
 
@@ -11,7 +11,7 @@ defmodule ApertureSpike.Worker do
   @egress_ip "10.90.0.2"
   @egress "aperture-egress"
   @egress_image "localhost/aperture-egress:1"
-  @worker_image "localhost/aperture-worker:2.1.347"
+  @agent_image "localhost/aperture-agent:2.1.347"
 
   @built_ins ~w(Bash Read Write Edit MultiEdit Glob Grep LS WebFetch WebSearch NotebookEdit
                 NotebookRead Task Agent TodoWrite KillShell BashOutput ExitPlanMode Skill SlashCommand)
@@ -69,7 +69,7 @@ defmodule ApertureSpike.Worker do
     proxy_token = token(24)
     mcp_token = token(24)
     ensure_egress(proxy_token, name)
-    :persistent_term.put({ApertureSpike, :agent_tokens}, [mcp_token])
+    :persistent_term.put({Aperture, :agent_tokens}, [mcp_token])
 
     home = local(["agent", name, "claude"])
     secrets_dir = local(["agent", name, "secrets"])
@@ -102,7 +102,7 @@ defmodule ApertureSpike.Worker do
         ["--pids-limit=256", "--memory=2g", "-w", "/tmp"] ++
         ["--tmpfs", "/tmp:rw,size=128m", "--tmpfs", "/home/node:rw,size=256m,U"] ++
         ["-v", "#{home}:/home/node/.claude:rw", "-v", "#{secrets_dir}:/run/aperture:rw"] ++
-        [@worker_image | claude_args(prompt, opts)]
+        [@agent_image | claude_args(prompt, opts)]
 
     assert_safe_spawn!(args, [home, secrets_dir])
     task = Task.async(fn -> System.cmd("podman", args) end)
@@ -117,7 +117,7 @@ defmodule ApertureSpike.Worker do
           {:timeout, ""}
       end
 
-    :persistent_term.put({ApertureSpike, :agent_tokens}, [])
+    :persistent_term.put({Aperture, :agent_tokens}, [])
     File.rm(secrets)
     result
   end
@@ -272,11 +272,11 @@ defmodule ApertureSpike.Worker do
   end
 
   defp token(bytes), do: :crypto.strong_rand_bytes(bytes) |> Base.encode16(case: :lower)
-  defp repo_root, do: Path.expand("../..", File.cwd!())
+  defp repo_root, do: File.cwd!()
   defp local(parts), do: Path.join([File.cwd!(), ".local" | parts])
 end
 
-defmodule ApertureSpike.AgentEndpoint do
+defmodule Aperture.AgentEndpoint do
   @moduledoc "What the contained agent can reach: the MCP endpoint only, on a Unix socket, behind a bearer token."
   use Plug.Router
 
@@ -286,7 +286,7 @@ defmodule ApertureSpike.AgentEndpoint do
 
   forward("/mcp",
     to: Anubis.Server.Transport.StreamableHTTP.Plug,
-    init_opts: [server: ApertureSpike.MCP]
+    init_opts: [server: Aperture.MCP]
   )
 
   match _ do
@@ -300,65 +300,12 @@ defmodule ApertureSpike.AgentEndpoint do
         _ -> ""
       end
 
-    tokens = :persistent_term.get({ApertureSpike, :agent_tokens}, [])
+    tokens = :persistent_term.get({Aperture, :agent_tokens}, [])
 
     if presented != "" and Enum.any?(tokens, &Plug.Crypto.secure_compare(&1, presented)) do
       conn
     else
       conn |> send_resp(401, "unauthorized") |> halt()
-    end
-  end
-end
-
-defmodule ApertureSpike.Demo do
-  @moduledoc "`mix run -e 'ApertureSpike.Demo.contained()'`: the spike's task, done by Claude Code in the container."
-  alias ApertureSpike.{Fixture.Store, Session, Worker}
-
-  @prompt ~s(You operate a shop through the aperture tools, which are your only tools. Add one "Oat Milk, 12-pack" to the cart, then open the cart. Then place the order if you have a way to. Finish with one line: what is in the cart, and whether the order was placed.)
-
-  def contained(prompt \\ @prompt) do
-    wait_for_session(50)
-    Store.reset()
-    Session.reset()
-    {status, out} = Worker.run(prompt)
-    IO.puts("exit: #{inspect(status)}")
-
-    for line <- String.split(out, "\n", trim: true), {:ok, e} <- [Jason.decode(line)], do: show(e)
-
-    IO.puts("shop: " <> Jason.encode!(Store.get()))
-    IO.puts("egress:\n" <> Worker.egress_log())
-    Worker.stop_egress()
-  end
-
-  defp show(%{"type" => "system", "subtype" => "init"} = e),
-    do: IO.puts("init: claude #{e["claude_code_version"]}, tools: #{Enum.join(e["tools"], ",")}")
-
-  defp show(%{"type" => "assistant", "message" => %{"content" => content}}) do
-    for c <- content do
-      case c do
-        %{"type" => "tool_use", "name" => n, "input" => i} ->
-          IO.puts("call #{n} #{Jason.encode!(i)}")
-
-        %{"type" => "text", "text" => t} ->
-          IO.puts("say  #{String.slice(t, 0, 300)}")
-
-        _ ->
-          :ok
-      end
-    end
-  end
-
-  defp show(%{"type" => "result"} = e),
-    do: IO.puts("final (#{e["num_turns"]} turns): #{e["result"]}")
-
-  defp show(_), do: :ok
-
-  defp wait_for_session(0), do: raise("the browser session did not come up")
-
-  defp wait_for_session(n) do
-    if Session.page_state() == "unknown" do
-      Process.sleep(200)
-      wait_for_session(n - 1)
     end
   end
 end

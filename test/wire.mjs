@@ -2,6 +2,7 @@
 // page does not expose is refused and audited, and an action outside the map does not exist.
 import { readFileSync } from 'node:fs';
 const BASE = process.env.APERTURE_URL || 'http://127.0.0.1:4747';
+const SHOP = process.env.FIXTURE_URL || 'http://127.0.0.1:4748';
 const VERSION = '2025-06-18';
 let session = null, nextId = 1, failures = 0;
 const check = (name, ok, detail = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? '  ' + detail : '')); if (!ok) failures++; };
@@ -19,7 +20,7 @@ const call = (name, args = {}) => rpc('tools/call', { name, arguments: args });
 const failed = (r) => Boolean(r.error || r.result?.isError);
 const ALL = 'add_to_cart,back_to_catalog,look,open_cart,open_item';
 
-await fetch(BASE + '/shop/_reset', { method: 'POST' });
+await fetch(SHOP + '/shop/_reset', { method: 'POST' });
 await rpc('initialize', { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: 'wire-check', version: '0' } });
 await rpc('notifications/initialized', undefined, true);
 check('every mapped action is listed in the catalog', (await names()) === ALL, await names());
@@ -33,7 +34,7 @@ check('open_item works', !failed(await call('open_item', { name: 'Oat Milk, 12-p
 check('the list is the same on the item page', (await names()) === ALL);
 check('add_to_cart works on the item page', !failed(await call('add_to_cart')));
 for (const bad of ['place_order', 'click', 'goto']) check(`${bad} does not exist`, failed(await call(bad)));
-const dbg = await (await fetch(BASE + '/shop/_debug')).json();
+const dbg = await (await fetch(SHOP + '/shop/_debug')).json();
 check('one item in the cart, no order placed', dbg.cart.length === 1 && dbg.ordered === false, JSON.stringify(dbg));
 console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
 process.exit(failures ? 1 : 0);

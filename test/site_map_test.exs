@@ -1,6 +1,6 @@
-defmodule ApertureSpike.SiteMapTest do
+defmodule Aperture.SiteMapTest do
   use ExUnit.Case, async: true
-  alias ApertureSpike.{MapFile, SiteMap}
+  alias Aperture.{MapFile, SiteMap}
 
   setup_all do
     {:ok, map} =
@@ -65,7 +65,7 @@ defmodule ApertureSpike.SiteMapTest do
     assert {:refuse, _} = SiteMap.check(map, "a", "open", %{"name" => "abc", "url" => "x"})
   end
 
-  test "the hand's command carries the argument, and nothing the map did not name", %{map: map} do
+  test "the driver's command carries the argument, and nothing the map did not name", %{map: map} do
     assert SiteMap.command(map.actions["open"], %{"name" => "abc"}) == %{
              op: "click",
              role: "link",

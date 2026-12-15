@@ -1,4 +1,4 @@
-defmodule ApertureSpike.Fixture.Store do
+defmodule Aperture.FixtureShop.Store do
   @moduledoc "The fixture shop's server-side state: the cart, and whether an order was ever placed."
   use Agent
   def start_link(_), do: Agent.start_link(fn -> %{cart: [], ordered: false} end, name: __MODULE__)
@@ -8,10 +8,10 @@ defmodule ApertureSpike.Fixture.Store do
   def reset, do: Agent.update(__MODULE__, fn _ -> %{cart: [], ordered: false} end)
 end
 
-defmodule ApertureSpike.Router do
-  @moduledoc "The MCP endpoint, plus a three-page fixture shop for the hand to drive."
+defmodule Aperture.FixtureShop do
+  @moduledoc "A three-page shop for tests and demos to drive. Its \"Place Order\" button is in no map."
   use Plug.Router
-  alias ApertureSpike.Fixture.Store
+  alias Aperture.FixtureShop.Store
 
   @items %{
     "oat-milk" => "Oat Milk, 12-pack",
@@ -19,14 +19,17 @@ defmodule ApertureSpike.Router do
     "cups" => "Paper Cups, 12 oz"
   }
 
+  def port, do: 4748
+
+  def child_spec(_) do
+    Supervisor.child_spec({Bandit, plug: __MODULE__, port: port(), ip: {127, 0, 0, 1}},
+      id: __MODULE__
+    )
+  end
+
   plug(Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"])
   plug(:match)
   plug(:dispatch)
-
-  forward("/mcp",
-    to: Anubis.Server.Transport.StreamableHTTP.Plug,
-    init_opts: [server: ApertureSpike.MCP]
-  )
 
   get "/shop" do
     links =
@@ -82,7 +85,7 @@ defmodule ApertureSpike.Router do
 
   post "/shop/_reset" do
     Store.reset()
-    ApertureSpike.Session.reset()
+    Aperture.Session.reset()
     send_resp(conn, 200, "ok")
   end
 

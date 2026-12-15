@@ -1,10 +1,10 @@
-defmodule ApertureSpike.SiteMap do
+defmodule Aperture.SiteMap do
   @moduledoc """
   What a loaded map says: which state a URL is, which actions that state exposes, and whether a
   given call may go ahead. Pure functions over the map; the session asks, then acts.
   """
 
-  @key {ApertureSpike, :map}
+  @key {Aperture, :map}
 
   def put(map), do: :persistent_term.put(@key, map)
   def get, do: :persistent_term.get(@key)
@@ -83,7 +83,7 @@ defmodule ApertureSpike.SiteMap do
     end
   end
 
-  @doc "The hand's command for an action that passed check/4."
+  @doc "The driver's command for an action that passed check/4."
   def command(action, args) do
     name =
       case action.act.name do

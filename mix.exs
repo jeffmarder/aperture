@@ -1,0 +1,36 @@
+defmodule Aperture.MixProject do
+  use Mix.Project
+
+  def project do
+    [
+      app: :aperture,
+      version: "0.0.0",
+      elixir: "~> 1.19",
+      elixirc_paths: elixirc_paths(Mix.env()),
+      start_permanent: Mix.env() == :prod,
+      aliases: aliases(),
+      deps: deps()
+    ]
+  end
+
+  def application do
+    [extra_applications: [:logger], mod: {Aperture.Application, []}]
+  end
+
+  # The fixture shop and the demo are compiled outside production only.
+  defp elixirc_paths(:prod), do: ["lib"]
+  defp elixirc_paths(_), do: ["lib", "test/support"]
+
+  # Unit tests must not start the application: that would open a browser.
+  defp aliases, do: [test: "test --no-start"]
+
+  defp deps do
+    [
+      {:anubis_mcp, "~> 2.0"},
+      {:bandit, "~> 1.0"},
+      {:plug, "~> 1.0"},
+      {:jason, "~> 1.0"},
+      {:yaml_elixir, "~> 2.13"}
+    ]
+  end
+end

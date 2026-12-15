@@ -1,14 +1,14 @@
 """The Aperture egress proxy: the contained agent's only way out of its internal network.
 
 Two listeners, nothing else:
-  :3128  an HTTP CONNECT proxy. Each request must carry the worker's proxy token (Proxy-Authorization:
+  :3128  an HTTP CONNECT proxy. Each request must carry the agent's proxy token (Proxy-Authorization:
          Basic); the CONNECT target must be port 443 on an allowlisted host (label-anchored,
          see match.py). The bytes are then spliced through UNTOUCHED: no TLS interception, ever.
          Anthropic's terms forbid intermediating a user's Claude traffic, so the credential rides inside
          Claude Code's own TLS session and this proxy never sees it.
          Plain HTTP requests (non-CONNECT) are refused.
-  :7410  a fixed relay to the brain's MCP endpoint (a Unix socket mounted at /run/aperture/mcp.sock), so
-         the worker reaches its tools without any route to the host.
+  :7410  a fixed relay to the broker's MCP endpoint (a Unix socket mounted at /run/aperture/mcp.sock), so
+         the agent reaches its tools without any route to the host.
 
 The decision binds to the CONNECT authority, the connection's real destination;
 there's no Host header to trust because nothing is decrypted. Fail closed: no config, no token, an unknown
