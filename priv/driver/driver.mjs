@@ -21,10 +21,11 @@ const root = async (frame) => {
   if (n > 1) throw new Error(`expected exactly one frame titled ${JSON.stringify(frame)}, found ${n}`);
   return n === 1 ? frames.contentFrame() : null;
 };
-const by = (base, { role, name, name_re, text }) => {
+// With `enabled`, an element that is disabled is not there.
+const by = (base, { role, name, name_re, text, enabled }) => {
   if (text) return base.getByText(text, { exact: true });
   if (!role || !(name || name_re)) throw new Error('an element needs a role and a name, or a text');
-  return base.getByRole(role, name_re ? { name: new RegExp(name_re) } : { name, exact: true });
+  return base.getByRole(role, { ...(name_re ? { name: new RegExp(name_re) } : { name, exact: true }), ...(enabled ? { disabled: false } : {}) });
 };
 // With `within`, the element is looked for only inside that container. null when its frame is missing.
 const find = async (cmd) => {
@@ -82,6 +83,10 @@ const ops = {
   async count(cmd) {
     const loc = await find(cmd);
     return { count: loc ? await loc.count() : 0 };
+  },
+  // The visible text of exactly one element. For the broker, which reads the month a calendar shows.
+  async text(cmd) {
+    return { text: (await (await one(cmd)).innerText({ timeout: 5000 })).replace(/\s+/g, ' ').trim() };
   },
   async click(cmd) {
     await (await one(cmd)).click({ timeout: 5000 });

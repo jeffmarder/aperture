@@ -119,6 +119,44 @@ defmodule Aperture.SiteMapTest do
            ]
   end
 
+  test "choosing a day in a calendar: the clicks to the month, a check, then the day" do
+    {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
+    calendar = desk.calendars["follow_up"]
+    within = %{role: "dialog", name: "Choose date"}
+
+    assert SiteMap.commands(desk.actions["pick_follow_up"], %{"day" => "2027-03-02"}) == [
+             %{op: "click", role: "button", name: "Open calendar"},
+             %{op: "pick", calendar: "follow_up", date: "2027-03-02"},
+             %{op: "click", role: "button", name: "Save follow-up"}
+           ]
+
+    assert SiteMap.month_shown(calendar) == %{
+             op: "text",
+             role: "heading",
+             name_re: Aperture.DateFormat.pattern(calendar.month.format),
+             within: within
+           }
+
+    next = %{op: "click", role: "button", name: "Next month", within: within}
+    back = %{op: "click", role: "button", name: "Previous month", within: within}
+    arrived = &%{op: "text", role: "heading", name: &1, within: within}
+    day = &%{op: "click", role: "button", name: &1, enabled: true, within: within}
+
+    assert SiteMap.pick(calendar, "2027-03-02", "January 2027") ==
+             {:ok, [next, next, arrived.("March 2027"), day.("2")]}
+
+    assert SiteMap.pick(calendar, "2026-11-30", "January 2027") ==
+             {:ok, [back, back, arrived.("November 2026"), day.("30")]}
+
+    assert SiteMap.pick(calendar, "2027-01-15", "January 2027") ==
+             {:ok, [arrived.("January 2027"), day.("15")]}
+
+    assert {:error, far} = SiteMap.pick(calendar, "2027-01-15", "January 2021")
+    assert far =~ "more than 60 months"
+    assert {:error, unread} = SiteMap.pick(calendar, "2027-01-15", "Enero 2027")
+    assert unread =~ "the map's format does not fit"
+  end
+
   test "the driver's commands carry the arguments, in order, and nothing the map did not name", %{
     map: map
   } do

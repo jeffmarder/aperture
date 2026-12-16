@@ -16,7 +16,7 @@ defmodule Aperture.Integration.DeskTest do
     c = connect()
 
     assert tools(c) ==
-             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets set_due_date set_follow_up)
+             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket pick_follow_up search_tickets set_due_date set_follow_up)
 
     # Three states share one URL; the heading tells them apart.
     assert {:ok,
@@ -78,6 +78,33 @@ defmodule Aperture.Integration.DeskTest do
     assert follow =~ "Follow-up: 04/01/2027"
     assert [%{follow_up: "04/01/2027"}] = Store.get().tickets
     assert %{"action" => "set_follow_up", "args" => %{"day" => "2027-04-01"}} = last_audit()
+
+    # The page's calendar opens on January 2027 and disables Sundays. A day it does not offer is
+    # not chosen, and nothing is saved.
+    assert {:error, sunday} = call(c, "pick_follow_up", %{day: "2027-03-07"})
+
+    assert sunday =~
+             ~s(pick_follow_up failed at step 2: expected exactly one button named "7", found 0)
+
+    assert %{"action" => "pick_follow_up", "ok" => false, "steps_done" => 1} = last_audit()
+    assert [%{follow_up: "04/01/2027"}] = Store.get().tickets
+
+    # Two months on. March shows the first days of April too, disabled: "2" is on the page twice,
+    # and only the one that can be chosen counts.
+    assert {:ok, %{"state" => "ticket", "page" => march}} =
+             call(c, "pick_follow_up", %{day: "2027-03-02"})
+
+    assert march =~ "Follow-up: 03/02/2027"
+    refute march =~ "Choose date"
+    assert %{"action" => "pick_follow_up", "ok" => true, "steps_done" => 3} = last_audit()
+
+    # Two months back, across the year.
+    assert {:ok, %{"page" => november}} = call(c, "pick_follow_up", %{day: "2026-11-30"})
+    assert november =~ "Follow-up: 11/30/2026"
+    assert [%{follow_up: "11/30/2026"}] = Store.get().tickets
+
+    assert {:error, bounds} = call(c, "pick_follow_up", %{day: "2025-12-31"})
+    assert bounds =~ "day must be on or after 2026-01-01"
 
     # A commit action is held. A person refuses it on the control room: nothing is deleted.
     person = Task.async(fn -> decide_when_held(:refuse) end)

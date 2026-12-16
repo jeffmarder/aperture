@@ -123,13 +123,13 @@ defmodule Aperture.MapFileTest do
         "click: {role: link, name: Go}\n    fill: {role: textbox, name: A, value: b}"
       )
 
-    assert errors(both) =~ "needs exactly one of click, fill, select or steps"
+    assert errors(both) =~ "needs exactly one of click, fill, select, pick or steps"
 
     assert errors(with_line("click: {role: link, name: Go}", "steps: []")) =~
              "steps must be a list of 1 to 10"
 
     assert errors(with_line("click: {role: link, name: Go}", "steps: [{press: Enter}]")) =~
-             "a step is {click: ...}, {fill: ...} or {select: ...}"
+             "a step is {click: ...}, {fill: ...}, {select: ...} or {pick: ...}"
   end
 
   test "a fill needs a field role and a value" do
@@ -326,6 +326,57 @@ defmodule Aperture.MapFileTest do
                "click: {role: link, name: Go, format: d}"
              )
            ) =~ ~s(unknown key "format")
+  end
+
+  test "a calendar the page draws, and a pick in it" do
+    calendar = """
+    calendars:
+      cal:
+        in: {role: dialog, name: Choose date}
+        month: {role: heading, format: MMMM yyyy}
+        next: {role: button, name: Next}
+        previous: {role: button, name: Back}
+        day: {role: gridcell, format: "EEEE, MMMM do, yyyy"}
+    """
+
+    pick = "params: {day: {type: date}}\n    pick: {calendar: cal, date: {param: day}}"
+    good = calendar <> with_line("click: {role: link, name: Go}", pick)
+
+    assert {:ok, map} = MapFile.parse(good)
+    assert [%{op: "pick", calendar: "cal", date: {:param, "day"}}] = map.actions["go"].steps
+    assert %{within: %{role: "dialog"}, next: %{name: "Next"}} = map.calendars["cal"]
+
+    assert Aperture.DateFormat.render(map.calendars["cal"].month.format, ~D[2027-03-09]) ==
+             "March 2027"
+
+    assert {:ok, %{calendars: %{}}} = MapFile.parse(@good)
+
+    bad = fn from, to -> good |> String.replace(from, to) |> errors() end
+
+    assert bad.("format: MMMM yyyy", "format: MMMM d yyyy") =~
+             "calendar cal: month: format must have a month, a year, and no other part"
+
+    assert bad.(~s(format: "EEEE, MMMM do, yyyy"), "format: MMMM yyyy") =~
+             "calendar cal: day: format must have a day"
+
+    assert bad.("role: gridcell", "role: textbox") =~ "calendar cal: day: role must be one of"
+
+    assert bad.("role: heading, format", "role: heading, name: X, format") =~
+             ~s(unknown key "name")
+
+    assert bad.("    previous: {role: button, name: Back}\n", "") =~
+             "calendar cal: previous is missing"
+
+    assert bad.("name: Next}", "name: Next, frame: F}") =~
+             ~s(calendar cal: next: unknown key "frame")
+
+    assert bad.("calendar: cal,", "calendar: other,") =~ ~s(calendar "other" is not defined)
+    assert bad.("calendar: cal,", "calendar: other,") =~ "calendar cal is not used by any action"
+    assert bad.("{type: date}", "{type: string, max_length: 10}") =~ "date must be a date param"
+    assert bad.("date: {param: day}", "date: 2027-03-09") =~ "a pick is {calendar: <calendar>"
+
+    assert bad.("date: {param: day}}", "date: {param: day}, selector: x}") =~
+             "a pick is {calendar:"
   end
 
   test "all errors are reported together" do

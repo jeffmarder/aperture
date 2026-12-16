@@ -5,6 +5,8 @@ defmodule Aperture.SiteMap do
   """
 
   @key {Aperture, :map}
+  # A calendar is never clicked through more months than this.
+  @max_months 60
 
   def put(map), do: :persistent_term.put(@key, map)
   def get, do: :persistent_term.get(@key)
@@ -120,6 +122,52 @@ defmodule Aperture.SiteMap do
     |> written()
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
+
+  @doc "The driver's command to read which month a calendar shows: the text of the one element named like a month."
+  def month_shown(cal),
+    do:
+      scoped(cal, %{
+        op: "text",
+        role: cal.month.role,
+        name_re: Aperture.DateFormat.pattern(cal.month.format)
+      })
+
+  @doc """
+  The driver's commands to choose `date` (YYYY-MM-DD) in a calendar that shows `shown`: the clicks
+  to the month, a look for the month's name, which fails unless the calendar got there, and a
+  click on the day's cell, which must be enabled. {:ok, commands} or {:error, reason}.
+  """
+  def pick(cal, date, shown) do
+    {:ok, day} = Aperture.MapFile.day(date)
+    written = &Aperture.DateFormat.render(&1.format, day)
+
+    case Aperture.DateFormat.read(cal.month.format, shown) do
+      {:ok, %{year: year, month: month}} ->
+        months = (day.year - year) * 12 + day.month - month
+        turn = Map.put(command(if(months > 0, do: cal.next, else: cal.previous)), :op, "click")
+
+        if abs(months) > @max_months do
+          {:error, "the calendar shows #{shown}, more than #{@max_months} months from #{date}"}
+        else
+          {:ok,
+           Enum.map(
+             List.duplicate(turn, abs(months)) ++
+               [
+                 %{op: "text", role: cal.month.role, name: written.(cal.month)},
+                 %{op: "click", role: cal.day.role, name: written.(cal.day), enabled: true}
+               ],
+             &scoped(cal, &1)
+           )}
+        end
+
+      :error ->
+        {:error,
+         "the calendar's month reads #{inspect(shown)}, which the map's format does not fit"}
+    end
+  end
+
+  defp scoped(%{within: nil}, cmd), do: cmd
+  defp scoped(%{within: within}, cmd), do: Map.put(cmd, :within, command(within))
 
   # A date going into a field that wants it in the site's own format.
   defp written(%{format: [_ | _] = format, value: value} = cmd) do

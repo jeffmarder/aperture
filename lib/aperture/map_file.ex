@@ -16,6 +16,13 @@ defmodule Aperture.MapFile do
         <name>:
           in: <element>                  the banner or dialog
           click: <element>               one button inside it; never a param, never in another frame
+      calendars:                         optional: calendars the page draws itself
+        <calendar>:
+          in: <element>                  optional: the dialog or region it is in
+          month: {role: ..., format: MMMM yyyy}   the one element that says which month is showing
+          next: <element>                the button to the following month
+          previous: <element>            the button to the month before
+          day: {role: ..., format: d}    how a day's cell is named; one that is disabled is never chosen
       states:
         <state>:
           url: <anchored pattern for the path>
@@ -31,7 +38,8 @@ defmodule Aperture.MapFile do
           click: <element>               exactly one of click, fill, select, steps
           fill: <element> with value: <text>
           select: <element> with option: <text>      a native dropdown, by the option's label
-          steps: [{click: ...} | {fill: ...} | {select: ...}, ...]
+          pick: {calendar: <calendar>, date: {param: <date param>}}   a day in a drawn calendar
+          steps: [{click: ...} | {fill: ...} | {select: ...} | {pick: ...}, ...]
 
   An element is `{role: ..., name: <text>}` or `{role: ..., name_matches: <pattern>}`, or, for a
   thing to click that has no role, `{text: <its exact visible text>}`. Any of them may have an
@@ -43,6 +51,10 @@ defmodule Aperture.MapFile do
   date field (`<input type="date">`), unless the fill says how the site writes dates:
   `fill: {..., value: {param: <date param>}, format: MM/dd/yyyy}` types the day in that format
   into an ordinary text field. `Aperture.DateFormat` lists what a format may contain.
+
+  A `pick` chooses a day in a calendar that is already open: the broker reads the month showing,
+  clicks to the month wanted, checks it arrived, and clicks the day. A calendar's elements cannot
+  be in a frame.
   """
 
   @version 1
@@ -51,6 +63,8 @@ defmodule Aperture.MapFile do
   @select_roles ~w(combobox listbox)
   @has_roles ~w(heading link button textbox searchbox combobox form dialog table list navigation main region alert status)
   @container_roles ~w(dialog alertdialog region banner complementary form)
+  @month_roles ~w(heading button status)
+  @day_roles ~w(button gridcell link option)
   @ops %{
     "click" => {@click_roles, nil},
     "fill" => {@fill_roles, "value"},
@@ -99,6 +113,7 @@ defmodule Aperture.MapFile do
     required = ~w(aperture_map app origin start states actions)
     states = if is_map(doc["states"]), do: doc["states"], else: %{}
     actions = if is_map(doc["actions"]), do: doc["actions"], else: %{}
+    calendars = if is_map(doc["calendars"]), do: doc["calendars"], else: %{}
 
     used =
       states
@@ -106,7 +121,7 @@ defmodule Aperture.MapFile do
       |> Enum.flat_map(&if(is_map(&1) and is_list(&1["actions"]), do: &1["actions"], else: []))
 
     errors =
-      keys(doc, ["dismiss", "login" | required], required, "the map") ++
+      keys(doc, ["calendars", "dismiss", "login" | required], required, "the map") ++
         login(doc["login"]) ++
         if(doc["aperture_map"] == @version, do: [], else: ["aperture_map must be #{@version}"]) ++
         string(doc["app"], "app") ++
@@ -116,10 +131,18 @@ defmodule Aperture.MapFile do
           else: ["start must be a path beginning with /"]
         ) ++
         dismiss(doc["dismiss"]) ++
+        calendars(doc["calendars"]) ++
+        for(
+          {name, _} <- calendars,
+          not Enum.any?(Map.values(actions), fn a ->
+            is_map(a) and Enum.any?(steps_of(a), &match?(%{"pick" => %{"calendar" => ^name}}, &1))
+          end),
+          do: "calendar #{name} is not used by any action"
+        ) ++
         if(states == %{}, do: ["states must be a non-empty mapping"], else: []) ++
         if(actions == %{}, do: ["actions must be a non-empty mapping"], else: []) ++
         Enum.flat_map(states, fn {name, s} -> state(name, s, actions) end) ++
-        Enum.flat_map(actions, fn {name, a} -> action(name, a, states) end) ++
+        Enum.flat_map(actions, fn {name, a} -> action(name, a, states, calendars) end) ++
         for(
           {name, _} <- actions,
           name not in used,
@@ -157,6 +180,48 @@ defmodule Aperture.MapFile do
 
   defp dismiss(_), do: ["dismiss must be a non-empty mapping"]
 
+  # --- calendars ------------------------------------------------------------------------------
+
+  defp calendars(nil), do: []
+
+  defp calendars(m) when is_map(m) and m != %{} do
+    Enum.flat_map(m, fn
+      {name, c} when is_map(c) ->
+        at = "calendar #{name}"
+
+        ident(name, at) ++
+          keys(c, ~w(in month next previous day), ~w(month next previous day), at) ++
+          if(is_map_key(c, "in"),
+            do: element(c["in"], @container_roles, :none, "#{at}: in", frame: false),
+            else: []
+          ) ++
+          shown(c["month"], @month_roles, [:month, :year], [], "#{at}: month") ++
+          element(c["next"], @click_roles, :none, "#{at}: next", frame: false, text: true) ++
+          element(c["previous"], @click_roles, :none, "#{at}: previous", frame: false, text: true) ++
+          shown(c["day"], @day_roles, [:day], [:month, :year], "#{at}: day")
+
+      {name, _} ->
+        ["calendar #{name} must be a mapping"]
+    end)
+  end
+
+  defp calendars(_), do: ["calendars must be a non-empty mapping"]
+
+  # An element whose name is a date, or part of one, in a format.
+  defp shown(el, roles, required, optional, at) when is_map(el) do
+    keys(el, ~w(role format), ~w(role format), at) ++
+      if(el["role"] in roles,
+        do: [],
+        else: ["#{at}: role must be one of #{Enum.join(roles, ", ")}"]
+      ) ++
+      if(is_map_key(el, "format"),
+        do: written(el["format"], required, optional, "#{at}: format"),
+        else: []
+      )
+  end
+
+  defp shown(_, _, _, _, at), do: ["#{at} must be {role: ..., format: ...}"]
+
   # --- states ---------------------------------------------------------------------------------
 
   defp state(name, s, actions) when is_map(s) do
@@ -193,15 +258,20 @@ defmodule Aperture.MapFile do
 
   # --- actions --------------------------------------------------------------------------------
 
-  defp action(name, a, states) when is_map(a) do
+  defp action(name, a, states, calendars) when is_map(a) do
     at = "action #{name}"
     params = if is_map(a["params"]), do: a["params"], else: %{}
-    forms = Enum.filter(~w(click fill select steps), &is_map_key(a, &1))
+    forms = Enum.filter(~w(click fill select pick steps), &is_map_key(a, &1))
     steps = steps_of(a)
 
     ident(name, at) ++
       if(name in @reserved, do: ["#{at}: the name is reserved"], else: []) ++
-      keys(a, ~w(description params commit leads_to click fill select steps), ~w(description), at) ++
+      keys(
+        a,
+        ~w(description params commit leads_to click fill select pick steps),
+        ~w(description),
+        at
+      ) ++
       string(a["description"], "#{at}: description") ++
       if(is_nil(a["params"]) or is_map(a["params"]),
         do: [],
@@ -212,13 +282,13 @@ defmodule Aperture.MapFile do
       leads_to(a["leads_to"], states, at) ++
       if(length(forms) == 1,
         do: [],
-        else: ["#{at}: needs exactly one of click, fill, select or steps"]
+        else: ["#{at}: needs exactly one of click, fill, select, pick or steps"]
       ) ++
-      if(is_map_key(a, "steps"), do: steps(a["steps"], params, at), else: []) ++
+      if(is_map_key(a, "steps"), do: steps(a["steps"], params, calendars, at), else: []) ++
       for(
-        op <- ~w(click fill select),
+        op <- ~w(click fill select pick),
         is_map_key(a, op),
-        e <- step(%{op => a[op]}, params, "#{at}: #{op}"),
+        e <- step(%{op => a[op]}, params, calendars, "#{at}: #{op}"),
         do: e
       ) ++
       for(
@@ -243,7 +313,7 @@ defmodule Aperture.MapFile do
       )
   end
 
-  defp action(name, _, _), do: ["action #{name} must be a mapping"]
+  defp action(name, _, _, _), do: ["action #{name} must be a mapping"]
 
   defp leads_to(nil, _states, _at), do: []
 
@@ -257,15 +327,34 @@ defmodule Aperture.MapFile do
 
   defp leads_to(_, _, at), do: ["#{at}: leads_to must be a non-empty list of states"]
 
-  defp steps(list, params, at) when is_list(list) and list != [] and length(list) <= @max_steps do
+  defp steps(list, params, calendars, at)
+       when is_list(list) and list != [] and length(list) <= @max_steps do
     list
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {s, i} -> step(s, params, "#{at}: step #{i}") end)
+    |> Enum.flat_map(fn {s, i} -> step(s, params, calendars, "#{at}: step #{i}") end)
   end
 
-  defp steps(_, _, at), do: ["#{at}: steps must be a list of 1 to #{@max_steps} steps"]
+  defp steps(_, _, _, at), do: ["#{at}: steps must be a list of 1 to #{@max_steps} steps"]
 
-  defp step(s, params, at) when is_map(s) and map_size(s) == 1 do
+  defp step(%{"pick" => pick} = s, params, calendars, at) when map_size(s) == 1 do
+    case pick do
+      %{"calendar" => c, "date" => %{"param" => p} = date}
+      when map_size(pick) == 2 and map_size(date) == 1 ->
+        if(is_map_key(calendars, c),
+          do: [],
+          else: ["#{at}: calendar #{inspect(c)} is not defined"]
+        ) ++
+          if(match?(%{"type" => "date"}, params[p]),
+            do: [],
+            else: ["#{at}: date must be a date param, and #{inspect(p)} is not one"]
+          )
+
+      _ ->
+        ["#{at}: a pick is {calendar: <calendar>, date: {param: <date param>}}"]
+    end
+  end
+
+  defp step(s, params, _calendars, at) when is_map(s) and map_size(s) == 1 do
     case Enum.at(s, 0) do
       {op, el} when is_map_key(@ops, op) ->
         {roles, extra} = @ops[op]
@@ -282,9 +371,10 @@ defmodule Aperture.MapFile do
     end
   end
 
-  defp step(_, _, at), do: [bad_step(at)]
+  defp step(_, _, _, at), do: [bad_step(at)]
 
-  defp bad_step(at), do: "#{at}: a step is {click: ...}, {fill: ...} or {select: ...}"
+  defp bad_step(at),
+    do: "#{at}: a step is {click: ...}, {fill: ...}, {select: ...} or {pick: ...}"
 
   # An element: a role, exactly one of name / name_matches, perhaps a frame, and for a fill or a
   # select the text to type or choose. `params` is :none where a param is not allowed.
@@ -320,20 +410,26 @@ defmodule Aperture.MapFile do
       frame(el, at) ++
       if(extra, do: text(el[extra], params, "#{at}: #{extra}"), else: []) ++
       if(opts[:format] && is_map_key(el, "format"),
-        do: written(el["format"], [:day, :month, :year], "#{at}: format"),
+        do: written(el["format"], [:day, :month, :year], [], "#{at}: format"),
         else: []
       )
   end
 
   defp element(_, _, _, at, _), do: ["#{at} must be a mapping"]
 
-  # A date format that has exactly these parts of a date (a weekday may come with them).
-  defp written(format, parts, at) do
+  # A date format with all the required parts of a date, and no part that is neither required nor
+  # optional. A weekday may always come with them.
+  defp written(format, required, optional, at) do
     case Aperture.DateFormat.parse(format) do
       {:ok, tokens} ->
-        if Enum.sort(Aperture.DateFormat.parts(tokens) -- [:weekday]) == Enum.sort(parts),
+        parts = Aperture.DateFormat.parts(tokens) -- [:weekday]
+
+        if required -- parts == [] and parts -- (required ++ optional) == [],
           do: [],
-          else: ["#{at} must have #{Enum.map_join(parts, ", ", &"a #{&1}")}, and no other part"]
+          else: [
+            "#{at} must have #{Enum.map_join(required, ", ", &"a #{&1}")}" <>
+              if(optional == [], do: ", and no other part", else: "")
+          ]
 
       {:error, why} ->
         ["#{at} #{why}"]
@@ -401,11 +497,15 @@ defmodule Aperture.MapFile do
     do: if(day(v) == :error, do: ["#{at} must be a date written as YYYY-MM-DD"], else: [])
 
   defp steps_of(%{"steps" => list}) when is_list(list), do: Enum.filter(list, &is_map/1)
-  defp steps_of(a), do: for(op <- ~w(click fill select), is_map_key(a, op), do: %{op => a[op]})
+
+  defp steps_of(a),
+    do: for(op <- ~w(click fill select pick), is_map_key(a, op), do: %{op => a[op]})
 
   defp uses_param?(step, p) do
-    el = step["click"] || step["fill"] || step["select"]
-    is_map(el) and %{"param" => p} in [el["name"], el["value"], el["option"], el["text"]]
+    el = step["click"] || step["fill"] || step["select"] || step["pick"]
+
+    is_map(el) and
+      %{"param" => p} in [el["name"], el["value"], el["option"], el["text"], el["date"]]
   end
 
   # True when the step uses the param anywhere but as a fill's value.
@@ -504,19 +604,20 @@ defmodule Aperture.MapFile do
              end),
            steps:
              for step <- steps_of(a), {op, el} <- step do
-               el
-               |> target()
-               |> Map.merge(%{
-                 op: op,
-                 value: ref(el["value"]),
-                 option: ref(el["option"]),
-                 # How the site writes a date, when the fill says so. Without it the driver
-                 # requires a native date field.
-                 format: el["format"] && elem(Aperture.DateFormat.parse(el["format"]), 1),
-                 date:
-                   (date_value?(el["value"], a["params"]) and not is_map_key(el, "format")) || nil
-               })
+               built_step(op, el, a["params"])
              end
+         }}
+      end)
+
+    calendars =
+      Map.new(doc["calendars"] || %{}, fn {n, c} ->
+        {n,
+         %{
+           within: c["in"] && target(c["in"]),
+           month: named_by_date(c["month"]),
+           next: target(c["next"]),
+           previous: target(c["previous"]),
+           day: named_by_date(c["day"])
          }}
       end)
 
@@ -531,12 +632,37 @@ defmodule Aperture.MapFile do
       start: doc["start"],
       login: doc["login"] && doc["login"]["start"],
       dismiss: dismiss,
+      calendars: calendars,
       states: states,
       actions: actions,
       # Every frame the map names, so the page shown to the agent can include them.
       frames:
-        elements |> Enum.map(& &1.frame) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort()
+        elements
+        |> Enum.map(&Map.get(&1, :frame))
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+        |> Enum.sort()
     }
+  end
+
+  defp named_by_date(el),
+    do: %{role: el["role"], format: elem(Aperture.DateFormat.parse(el["format"]), 1)}
+
+  defp built_step("pick", el, _params),
+    do: %{op: "pick", calendar: el["calendar"], date: ref(el["date"])}
+
+  defp built_step(op, el, params) do
+    el
+    |> target()
+    |> Map.merge(%{
+      op: op,
+      value: ref(el["value"]),
+      option: ref(el["option"]),
+      # How the site writes a date, when the fill says so. Without it the driver requires a
+      # native date field.
+      format: el["format"] && elem(Aperture.DateFormat.parse(el["format"]), 1),
+      date: (date_value?(el["value"], params) and not is_map_key(el, "format")) || nil
+    })
   end
 
   defp target(el),

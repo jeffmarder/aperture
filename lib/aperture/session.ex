@@ -291,6 +291,20 @@ defmodule Aperture.Session do
   # The steps of one action, in order, stopping at the first that fails.
   defp run(s, [], done), do: {s, done, nil}
 
+  # A day in a calendar the page draws: read the month it shows, then do what gets to the day.
+  defp run(s, [%{op: "pick", calendar: name, date: date} | rest], done) do
+    calendar = s.map.calendars[name]
+
+    with {s, {:ok, %{"text" => shown}}} <- driver(s, SiteMap.month_shown(calendar)),
+         {s, {:ok, commands}} <- {s, SiteMap.pick(calendar, date, shown)},
+         {s, _, nil} <- run(s, commands, 0) do
+      run(s, rest, done + 1)
+    else
+      {s, {:error, why}} -> {s, done, why}
+      {s, _, why} -> {s, done, why}
+    end
+  end
+
   defp run(s, [cmd | rest], done) do
     case driver(s, cmd) do
       {s, {:ok, _}} -> run(s, rest, done + 1)

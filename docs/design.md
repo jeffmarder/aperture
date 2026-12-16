@@ -41,8 +41,8 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 - A state is recognised by the page's path on the map's one origin and, optionally, by elements
   that must be present (`has`). Exactly one state must match. None, or more than one, is unknown.
 - An action is one step or a short fixed list of steps. A step clicks an element, types a value
-  into a field, or picks an option in a native dropdown by its label. There is no other kind of
-  step. A parameter that picks an option must list the options it may pick.
+  into a field, picks an option in a native dropdown by its label, or chooses a day in a calendar
+  the map describes. There is no other kind of step. A parameter that picks an option must list the options it may pick.
 - An element with no role, such as a paragraph with a click handler, can be clicked by its exact
   visible text. Exactly one element must have it.
 - An element may be inside an iframe, named by the frame's title. Exactly one frame must have it.
@@ -57,8 +57,7 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
   one button inside it. See below.
 
 It comes from three small fixtures, which is still little to design from. Not covered yet, and
-needed: calendars drawn by the page (a date picker that is not a native date field) and uploading
-a file. Also not covered: a frame inside a frame, and anything
+needed: uploading a file. Also not covered: a frame inside a frame, and anything
 that neither a role and name nor an exact text can find. A frame's origin is not checked: naming a frame in the map trusts
 whatever is loaded in it.
 
@@ -86,6 +85,27 @@ forms, English names, quoted text). The agent still gives the day as YYYY-MM-DD 
 records it that way; the broker writes it the site's way before the driver types it. Nothing
 checks that the site understood what was typed: the page the agent is shown afterwards is the
 evidence.
+
+**Calendars the page draws (built, one fixture).** The map describes a calendar once: the element
+that names the month showing and the format of that name, the buttons to the next and the previous
+month, how a day's cell is named, and optionally the dialog it is all in. A `pick` step then
+chooses a date parameter's day in a calendar that an earlier step has opened. The broker reads the
+month showing, works out how many months away the day is, clicks that many times, looks for the
+month's name as the format would write it, and clicks the day. The agent supplies a date and
+nothing else.
+
+- The look for the month's name is the check that the clicks arrived: if the calendar is
+  somewhere else, that element is not found and the action stops before any day is clicked.
+- A cell that is disabled is treated as not there. Calendars often show the last days of the
+  month before and the first of the month after, so "2" can be on the page twice; only the one
+  that can be chosen counts, and a day the calendar does not offer is refused, not forced.
+- The driver gained one command for this, which returns the visible text of exactly one element.
+  Only the broker can send it.
+- Limits: English month and day names; one month showing at a time (two side by side make the
+  month's element ambiguous, and the pick is refused); no calendar inside a frame; no choosing a
+  year or month from a dropdown inside the calendar; at most 60 months of clicking. The month is
+  read from the element's visible text, which on some sites differs from its accessible name.
+  Tested on one fixture calendar written for the purpose, and on no picker library.
 
 **Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
 then until the page reads the same twice, half a second apart. A page that changes later than that
@@ -214,6 +234,16 @@ What it taught:
   and the date is typed into the text field.
 - Claude Code in the container, asked for a due date of "9 March 2027", called the action with
   2027-03-09 and it was saved. One run.
+
+The ticket also has a follow-up date: a text field that wants MM/DD/YYYY, and beside it a calendar
+the page draws, which opens on January 2027, shows the neighbouring months' days disabled, and
+disables Sundays.
+
+- The integration tests pass: a day typed through the map's format is saved as the site writes
+  it; through the calendar, a day two months on (whose number is on the page twice) and a day two
+  months back across the year are chosen and saved; a Sunday is refused and nothing is saved.
+- With the driver's disabled-cell rule turned off, that test fails.
+- Not run: the contained agent using the calendar.
 
 ## What the third fixture showed
 

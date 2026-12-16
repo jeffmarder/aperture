@@ -41,7 +41,8 @@ defmodule Aperture.FixtureDesk do
   @moduledoc """
   A single-page ticket desk for tests and demos to drive. Unlike the fixture shop, every screen is
   at one URL, is drawn by script, and arrives 300 ms late. A ticket's due date is a native date
-  field that accepts only 2027; its follow-up date is a text field that wants MM/DD/YYYY.
+  field that accepts only 2027; its follow-up date is a text field that wants MM/DD/YYYY,
+  with a calendar the page draws.
   """
   use Plug.Router
   alias Aperture.FixtureDesk.Store
@@ -142,8 +143,9 @@ defmodule Aperture.FixtureDesk do
         app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p><p>Priority: ' + esc(t.priority) + '</p><p>Due: ' + esc(t.due || 'not set') + '</p>' +
           '<p><label>Due date <input type="date" id="due" min="2027-01-01" max="2027-12-31"></label> <button id="save">Save due date</button></p>' +
           '<p>Follow-up: ' + esc(t.follow_up || 'not set') + '</p>' +
-          '<p><label>Follow-up date <input id="fu" placeholder="MM/DD/YYYY"></label> <button id="savefu">Save follow-up</button></p><p id="fuerr"></p>' +
+          '<p><label>Follow-up date <input id="fu" placeholder="MM/DD/YYYY"></label> <button id="cal">Open calendar</button> <button id="savefu">Save follow-up</button></p><p id="fuerr"></p>' +
           '<p><button id="delete">Delete ticket</button> <button id="back">Back to tickets</button></p>';
+        on('cal', () => calendar(document.getElementById('fu')));
         on('savefu', async () => {
           const day = document.getElementById('fu').value;
           if (!/^\d\d\/\d\d\/\d{4}$/.test(day)) { document.getElementById('fuerr').textContent = 'Enter the date as MM/DD/YYYY.'; return; }
@@ -156,6 +158,37 @@ defmodule Aperture.FixtureDesk do
         });
         on('delete', async () => { await fetch('/desk/api/tickets/' + t.id, { method: 'DELETE' }); list(''); });
       });
+    }
+
+    // A calendar drawn by the page. It always opens on January 2027. Days of the months either
+    // side are shown and disabled, and so are Sundays. Choosing a day writes it into the field.
+    function calendar(input) {
+      const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const two = (n) => String(n).padStart(2, '0');
+      let y = 2027, m = 0;
+      document.getElementById('picker')?.remove();
+      const box = document.createElement('div');
+      box.id = 'picker';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-label', 'Choose date');
+      const turn = (by) => { m += by; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(); };
+      function draw() {
+        const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate(), before = new Date(y, m, 0).getDate();
+        let cells = '';
+        for (let i = 0; i < 42; i++) {
+          const d = i - first + 1;
+          if (d < 1) cells += '<button disabled>' + (before + d) + '</button>';
+          else if (d > days) cells += '<button disabled>' + (d - days) + '</button>';
+          else cells += '<button data-d="' + d + '"' + (i % 7 === 0 ? ' disabled' : '') + '>' + d + '</button>';
+          if (i % 7 === 6) cells += '<br>';
+        }
+        box.innerHTML = '<p><button id="prev">Previous month</button> <button id="next">Next month</button></p><h2>' + names[m] + ' ' + y + '</h2><div>' + cells + '</div>';
+        box.querySelector('#prev').onclick = () => turn(-1);
+        box.querySelector('#next').onclick = () => turn(1);
+        for (const b of box.querySelectorAll('[data-d]')) b.onclick = () => { input.value = two(m + 1) + '/' + two(b.dataset.d) + '/' + y; box.remove(); };
+      }
+      draw();
+      app.appendChild(box);
     }
 
     list('');

@@ -5,6 +5,16 @@ app: fixture-desk
 origin: http://127.0.0.1:4749
 start: /desk
 
+# The calendar the ticket page draws for its follow-up date. It shows days of the months either
+# side, disabled, so a bare day number is often on the page twice.
+calendars:
+  follow_up:
+    in: {role: dialog, name: Choose date}
+    month: {role: heading, format: MMMM yyyy}
+    next: {role: button, name: Next month}
+    previous: {role: button, name: Previous month}
+    day: {role: button, format: d}
+
 states:
   list:
     url: ^/desk$
@@ -17,7 +27,7 @@ states:
   ticket:
     url: ^/desk$
     has: [{role: heading, name_matches: '^Ticket #\d+$'}]
-    actions: [back_to_tickets, set_due_date, set_follow_up, delete_ticket]
+    actions: [back_to_tickets, set_due_date, set_follow_up, pick_follow_up, delete_ticket]
 
 actions:
   new_ticket:
@@ -75,6 +85,16 @@ actions:
       day: {type: date}
     steps:
       - fill: {role: textbox, name: Follow-up date, value: {param: day}, format: MM/dd/yyyy}
+      - click: {role: button, name: Save follow-up}
+    leads_to: [ticket]
+  # The same field, through the calendar.
+  pick_follow_up:
+    description: Choose the day to follow up on this ticket in the page's calendar, written as YYYY-MM-DD.
+    params:
+      day: {type: date, min: 2026-01-01, max: 2028-12-31}
+    steps:
+      - click: {role: button, name: Open calendar}
+      - pick: {calendar: follow_up, date: {param: day}}
       - click: {role: button, name: Save follow-up}
     leads_to: [ticket]
   delete_ticket:
