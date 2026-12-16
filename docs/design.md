@@ -187,9 +187,9 @@ depend on it. People sign in with an e-mail address and a password and hold one 
 
 | Role | May |
 |---|---|
-| operator | watch the control room (starting jobs comes with jobs) |
+| operator | start a job, stop a run |
 | approver | decide the actions held for a person |
-| author | nothing yet (maps and jobs come later) |
+| author | define and change jobs (maps are still files) |
 | admin | add people, set their roles, give them a new password |
 
 - People are kept in one SQLite file. Passwords are stored as PBKDF2 hashes. A new or reset
@@ -209,14 +209,57 @@ depend on it. People sign in with an e-mail address and a password and hold one 
   been run.
 - There is always at least one active admin: the last cannot be demoted or turned off.
 - Not built: limits on sign-in attempts; a second factor; inviting someone by e-mail; a record of
-  who signed in and when; the rule that whoever started a run may not approve its commits (there
-  are no jobs yet, so nobody starts a run); sign-in on the MCP port.
+  who signed in and when; sign-in on the MCP port.
 - Found while building: with Phoenix present, the MCP library decides whether to serve from a
   Phoenix setting that is off unless the application was started by `mix phx.server`. The broker
   served nothing and every integration test failed at the first connection. The broker now tells
   the library to start.
 - Checked by hand in a real browser, not by the test suite: the live connection opens, and the
   page follows an action without reloading.
+
+**Jobs and runs (built, first version).** A map says what may be done on a site. A job says what
+to do this time: a name, one map, instructions for the agent, and the names of the fields that
+whoever starts it fills in. A job cannot widen its map: it holds no selector, address or action
+of its own, only words for the agent.
+
+- An author defines jobs on a page. The map is chosen from the valid map files in one directory
+  (`APERTURE_MAPS`, or the directory of the map loaded at start). The instructions name each
+  field as `{{field}}`; a job whose instructions and fields disagree is not saved.
+- An operator starts a job by filling in its fields. The values go into the instructions once:
+  a value that contains `{{another}}` is not expanded again. A value is still text the agent
+  reads, so it can try to talk the agent into something else. That is the reason the surface is
+  the map and not the instructions: whatever the agent is told, it has only the map's actions,
+  and the commits among them wait for a person.
+- Runs go one at a time, oldest first, because there is one browser session. For each run the
+  session restarts on the job's map, signs in where the map has a login, and the agent is
+  started: Claude Code in the container, with the instructions, at most 30 turns and ten minutes.
+- A run is queued, running, done, failed or stopped. It is done when the agent finished and gave
+  an answer, which is kept. It is not over while an action of its is waiting for a person: the
+  next run would restart the session and the held action would be lost.
+- A run's page shows the browser live, the held action and the audit entries while it runs, and
+  afterwards the audit entries, the agent's answer and the calls from the agent's own output.
+  The audit entries are the broker's record; the agent's output is its own account.
+- An operator can stop a run. A queued one never starts. The running one's container is removed
+  and its tokens are withdrawn.
+- When the broker starts, a run that was under way is marked failed and a queued one stopped.
+  Nothing starts by itself after a restart.
+- `APERTURE_SEPARATE_APPROVAL=1`: whoever started a run cannot decide its held actions, even as
+  an approver. Off unless set.
+- Not built: passing "the agent needed an action that does not exist" to an author as a request;
+  editing maps on a page; a job on a schedule; more than one run at a time; choosing the model
+  or the limits per job; deleting a job.
+- Found on the first run started from the page: the agent had no tools. The egress container
+  was up but not yet listening when the agent's container started (it refused connections 300 ms
+  after it was reported started, three times of three), and Claude Code tries its MCP server
+  once. The broker now waits for both listeners before starting an agent. The run had also been
+  recorded as done, since the agent ended cleanly; a run whose agent started without Aperture's
+  tools is now failed.
+- Found the same day: a second broker started in the same directory removed the first one's
+  agent socket before failing on the ports, leaving the first without a way for agents to reach
+  it. A broker now refuses to start while that socket answers.
+- Checked by running: the tests drive the pages and the runner with a stand-in for the agent
+  that connects over MCP. Runs with Claude Code in the container were started by hand, from a
+  script and from the page, and one was stopped.
 
 ## What the spike showed
 

@@ -63,16 +63,19 @@ defmodule ApertureWeb.ControlRoomLive do
     end
   end
 
-  attr(:info, :map, required: true)
-  attr(:held, :map, default: nil)
-  attr(:map, :map, required: true)
-  attr(:entries, :list, required: true)
-  attr(:csrf, :string, default: nil)
-  attr(:approver, :boolean, default: false)
+  attr :info, :map, required: true
+  attr :held, :map, default: nil
+  attr :map, :map, required: true
+  attr :entries, :list, required: true
+  attr :csrf, :string, default: nil
+  attr :approver, :boolean, default: false
+  attr :starter, :boolean, default: false
+  attr :title, :string, default: "Control room"
 
   def room(assigns) do
     ~H"""
-    <h1>Control room</h1>
+    <h1 :if={@title == "Control room"}>Control room</h1>
+    <h2 :if={@title != "Control room"}>{@title}</h2>
     <p>
       {@map.app} · run <code>{@info.run}</code> · page <code>{@info.state}</code> · {@info.url}
     </p>
@@ -90,13 +93,14 @@ defmodule ApertureWeb.ControlRoomLive do
           <td>{to_string(value)}</td>
         </tr>
       </table>
-      <form :if={@approver} method="post" action="/decide">
+      <form :if={@approver and not @starter} method="post" action="/decide">
         <input type="hidden" name="_csrf_token" value={@csrf} />
         <input type="hidden" name="held" value={@held.id} />
         <button name="decision" value="approve">Approve</button>
         <button name="decision" value="refuse">Refuse</button>
       </form>
       <p :if={!@approver}>An approver decides this. You can watch.</p>
+      <p :if={@approver and @starter}>You started this run, so another approver decides this.</p>
       <h3>The page as the agent saw it</h3>
       <pre>{@held.page || "(not available)"}</pre>
     </div>
@@ -125,6 +129,15 @@ defmodule ApertureWeb.ControlRoomLive do
       </div>
     </div>
     <h2>What has happened in this run</h2>
+    <.timeline entries={@entries} />
+    """
+  end
+
+  attr :entries, :list, required: true
+
+  @doc "Audit entries, in words."
+  def timeline(assigns) do
+    ~H"""
     <table>
       <tr :for={entry <- @entries} class={if bad?(entry), do: "bad"}>
         <td>{time(entry["ts"])}</td>

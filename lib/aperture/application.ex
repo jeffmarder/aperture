@@ -25,6 +25,8 @@ defmodule Aperture.Application do
           Aperture.Repo,
           {Ecto.Migrator, repos: [Aperture.Repo], log_migrator_sql: false},
           # The pages people use: sign-in, the control room, the people page.
+          # Does the runs people start, one at a time.
+          Aperture.Runner,
           ApertureWeb.Endpoint,
           # MCP for the contained agent, through the egress container's relay.
           Supervisor.child_spec(
@@ -39,7 +41,17 @@ defmodule Aperture.Application do
   defp agent_socket do
     path = Aperture.Agent.socket_path()
     File.mkdir_p!(Path.dirname(path))
-    File.rm(path)
-    path
+
+    # A socket file left by a broker that has gone is removed. One that answers belongs to a
+    # broker that is running: taking it would leave that broker's agents without their tools.
+    case :gen_tcp.connect({:local, path}, 0, [:binary, active: false], 500) do
+      {:ok, socket} ->
+        :gen_tcp.close(socket)
+        raise "Another broker is running here (#{path} answers). Stop it first."
+
+      {:error, _} ->
+        File.rm(path)
+        path
+    end
   end
 end

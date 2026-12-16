@@ -8,7 +8,7 @@ defmodule ApertureWeb.Endpoint do
   )
 
   # Phoenix's and LiveView's own scripts, as they ship. There is no build step.
-  plug(Plug.Static, at: "/assets", from: {:phoenix, "priv/static"}, only: ~w(phoenix.min.js))
+  plug Plug.Static, at: "/assets", from: {:phoenix, "priv/static"}, only: ~w(phoenix.min.js)
 
   plug(Plug.Static,
     at: "/assets",
@@ -16,10 +16,10 @@ defmodule ApertureWeb.Endpoint do
     only: ~w(phoenix_live_view.min.js)
   )
 
-  plug(Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"])
-  plug(Plug.Head)
-  plug(:session)
-  plug(ApertureWeb.Router)
+  plug Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"]
+  plug Plug.Head
+  plug :session
+  plug ApertureWeb.Router
 
   defp session(conn, _),
     do: Plug.Session.call(conn, Plug.Session.init(ApertureWeb.session_options()))

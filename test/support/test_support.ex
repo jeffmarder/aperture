@@ -22,6 +22,9 @@ defmodule Aperture.TestSupport do
       {:error, {:already_started, _}} -> :ok
     end
 
+    # A test that wanted nothing run may have stopped the runner.
+    _ = Supervisor.restart_child(Aperture.Supervisor, Aperture.Runner)
+
     SiteMap.put(MapFile.load!(map_path))
     # Not GenServer.stop: a child that exits is counted against the supervisor's restart limit.
     :ok = Supervisor.terminate_child(Aperture.Supervisor, Session)
@@ -121,6 +124,54 @@ defmodule Aperture.TestSupport do
         end
 
         held
+    end
+  end
+
+  # --- a stand-in for the agent ---------------------------------------------------------------------
+
+  @doc """
+  Takes the agent's place in a run: connects over MCP as any client would, does what the test's
+  script says, and answers in Claude Code's output format. The script is a function of the MCP
+  connection and the prompt that returns the last word. Set it with `agent_script/1`.
+  """
+  def fake_agent(prompt, _opts) do
+    script = Application.fetch_env!(:aperture, :fake_agent_script)
+    c = connect()
+    said = script.(c, prompt)
+    {0, Jason.encode!(%{type: "result", result: said, is_error: false}) <> "\n"}
+  end
+
+  def fake_agent_stop(_container), do: :ok
+
+  @doc """
+  Stops the runner where an earlier test left the application running, so that a test about jobs
+  and runs as records does not have its runs carried out. `start/2` starts it again.
+  """
+  def runner_off do
+    if Process.whereis(Aperture.Supervisor),
+      do: Supervisor.terminate_child(Aperture.Supervisor, Aperture.Runner)
+
+    :ok
+  end
+
+  @doc "The agent in tests that have not set a stand-in: it does nothing and says so."
+  def no_agent(_prompt, _opts), do: {1, ""}
+
+  @doc "Makes runs use the stand-in agent, with this script."
+  def agent_script(script) do
+    Application.put_env(:aperture, :agent, {__MODULE__, :fake_agent})
+    Application.put_env(:aperture, :agent_stop, {__MODULE__, :fake_agent_stop})
+    Application.put_env(:aperture, :fake_agent_script, script)
+  end
+
+  @doc "Waits until the run has one of these statuses. Returns the run."
+  def await_run(id, statuses, tries \\ 300) do
+    run = Aperture.Jobs.run(id)
+
+    cond do
+      run.status in statuses -> run
+      tries == 0 -> raise "run #{id} is still #{run.status}"
+      true -> Process.sleep(100) && await_run(id, statuses, tries - 1)
     end
   end
 

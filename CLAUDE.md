@@ -7,7 +7,7 @@ that is not in the map is not blocked: it does not exist. It is meant to stand a
 published, so write everything here for publication.
 
 **Status: early.** One browser session, four fixture sites, maps, sign-in, dismissals, approval,
-the control room and the contained agent. No real site yet. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
+the control room, jobs and runs, and the contained agent. No real site yet. What is decided and what is proven: [`docs/design.md`](docs/design.md). Where the ideas and the code
 come from: [`docs/lineage.md`](docs/lineage.md).
 
 ## The parts
@@ -17,10 +17,11 @@ come from: [`docs/lineage.md`](docs/lineage.md).
   `SiteMap`), checks every call, writes the audit log, serves MCP (`MCP`, `Endpoint`), and starts and
   contains the agent (`Agent`), signs in with its own credential (`Credentials`), holds commit
   actions for a person, and keeps the people who may sign in and their roles (`People`, `Repo`,
-  one SQLite file under `.local/`).
+  one SQLite file under `.local/`). It keeps jobs and their runs (`Jobs`) and does the runs one
+  at a time (`Runner`): the session restarts on the job's map and the agent is started.
 - **The pages** (`lib/aperture_web/`, Phoenix and LiveView, on :4750): sign-in, the control room
-  (the browser live, the run's audit entries, the held action for an approver to decide) and the
-  people page for admins. They depend on the broker; the broker never depends on them. No build
+  (the browser live, the run's audit entries, the held action for an approver to decide), jobs
+  (authors define them, operators start them), runs, and the people page for admins. They depend on the broker; the broker never depends on them. No build
   step: the pages load Phoenix's own shipped scripts.
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
   resolved command at a time, signs in when told to, and mirrors the page as frames under

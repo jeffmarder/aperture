@@ -3,11 +3,11 @@ defmodule Aperture.People.Person do
   use Ecto.Schema
 
   schema "people" do
-    field(:email, :string)
-    field(:password_hash, :string, redact: true)
+    field :email, :string
+    field :password_hash, :string, redact: true
     # The roles' names, separated by commas. Read them with Aperture.People.roles/1.
-    field(:roles, :string, default: "")
-    field(:active, :boolean, default: true)
+    field :roles, :string, default: ""
+    field :active, :boolean, default: true
     timestamps(type: :utc_datetime)
   end
 end

@@ -9,6 +9,7 @@ defmodule ApertureWeb.WebTest do
 
   setup do
     Aperture.TestSupport.ensure_web()
+    Aperture.TestSupport.runner_off()
     Aperture.Repo.delete_all(Person)
     :ok
   end
@@ -84,6 +85,62 @@ defmodule ApertureWeb.WebTest do
     assert response(post(admin, "/people/999999/reset"), 404)
     again = post(admin, "/people", %{email: "bo@example.com"})
     assert Phoenix.Flash.get(again.assigns.flash, :error) == "bo@example.com is already here"
+  end
+
+  test "an author defines jobs, an operator starts them, and neither does the other's part" do
+    Aperture.Repo.delete_all(Aperture.Jobs.Run)
+    Aperture.Repo.delete_all(Aperture.Jobs.Job)
+    {author, _, _} = signed_in(~w(author))
+    {operator, op, _} = signed_in(~w(operator))
+
+    job = %{
+      name: "File a ticket",
+      map: "fixture_desk.yaml",
+      instructions: "Create a ticket with the subject {{subject}}.",
+      fields: "subject"
+    }
+
+    assert response(post(operator, "/jobs", job), 403) =~ "Only an author can do that."
+    assert response(get(operator, "/jobs/new"), 403)
+
+    assert html_response(get(author, "/jobs/new"), 200) =~ "fixture_desk.yaml"
+    bad = post(author, "/jobs", %{job | fields: ""})
+    assert html_response(bad, 200) =~ "which is not one of the fields"
+    assert redirected_to(post(author, "/jobs", job)) == "/jobs"
+    [saved] = Aperture.Jobs.list()
+
+    assert redirected_to(post(author, "/jobs/#{saved.id}", %{job | name: "File it"})) == "/jobs"
+    assert html_response(get(author, "/jobs/#{saved.id}/edit"), 200) =~ "File it"
+
+    # The author sees the job and no way to start it; the operator sees the field and Start.
+    refute html_response(get(author, "/jobs"), 200) =~ "<button>Start</button>"
+    page = html_response(get(operator, "/jobs"), 200)
+    assert page =~ "File it"
+    assert page =~ ~s(name="values[subject]")
+    assert page =~ "Start"
+    refute page =~ "Change</a>"
+
+    assert response(post(author, "/jobs/#{saved.id}/start", %{values: %{subject: "S"}}), 403) =~
+             "Only an operator can do that."
+
+    missing = post(operator, "/jobs/#{saved.id}/start", %{})
+    assert Phoenix.Flash.get(missing.assigns.flash, :error) == "subject is needed."
+
+    started = post(operator, "/jobs/#{saved.id}/start", %{values: %{subject: "Printer jam"}})
+    [run] = Aperture.Jobs.runs()
+    assert redirected_to(started) == "/runs/#{run.id}"
+    assert run.status == "queued"
+    assert run.started_by == op.email
+    assert run.prompt == "Create a ticket with the subject Printer jam."
+
+    # The pages that list and show runs are for anyone signed in.
+    assert html_response(get(author, "/runs"), 200) =~ "File it"
+    shown = html_response(get(author, "/runs/#{run.id}"), 200)
+    assert shown =~ "queued"
+    assert shown =~ "Printer jam"
+    refute shown =~ "Stop this run"
+    assert html_response(get(operator, "/runs/#{run.id}"), 200) =~ "Stop this run"
+    assert html_response(get(author, "/runs/999999"), 200) =~ "There is no such run."
   end
 
   test "a session ends when its person is turned off or gets a new password" do

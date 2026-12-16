@@ -65,7 +65,7 @@ defmodule Aperture.Agent do
 
   @doc "Runs one contained agent to completion. Returns {exit_status, stdout}."
   def run(prompt, opts \\ []) do
-    name = "aperture-agent-" <> token(4)
+    name = opts[:name] || "aperture-agent-" <> token(4)
     proxy_token = token(24)
     mcp_token = token(24)
     ensure_egress(proxy_token, name)
@@ -120,6 +120,22 @@ defmodule Aperture.Agent do
     :persistent_term.put({Aperture, :agent_tokens}, [])
     File.rm(secrets)
     result
+  end
+
+  @doc "Runs one agent as `run/2` does, then takes the egress container down. What a run of a job uses."
+  def run_once(prompt, opts \\ []) do
+    run(prompt, opts)
+  after
+    stop_egress()
+  end
+
+  @doc "Ends an agent that was started with this name, whatever it was doing: its container, its tokens, its way out."
+  def stop(name) do
+    podman(["rm", "-f", name])
+    :persistent_term.put({Aperture, :agent_tokens}, [])
+    File.rm(local(["agent", name, "secrets", "secrets.json"]))
+    stop_egress()
+    :ok
   end
 
   @doc "Refuses a podman argument list that would weaken the container. Raises; never repairs."
@@ -216,8 +232,26 @@ defmodule Aperture.Agent do
         [@egress_image]
 
     case podman(args) do
-      {_, 0} -> :ok
+      {_, 0} -> await_egress(50)
       {out, _} -> raise "The egress container wouldn't start: #{out}"
+    end
+  end
+
+  # The container is up before its two listeners are. An agent started in between finds no MCP
+  # server, and Claude Code does not try again: it runs without tools.
+  defp await_egress(0), do: raise("The egress container started but is not listening")
+
+  defp await_egress(tries) do
+    check =
+      "import socket\nfor p in (3128, 7410): socket.create_connection(('127.0.0.1', p), 1).close()"
+
+    case podman(["exec", @egress, "python3", "-c", check]) do
+      {_, 0} ->
+        :ok
+
+      _ ->
+        Process.sleep(100)
+        await_egress(tries - 1)
     end
   end
 

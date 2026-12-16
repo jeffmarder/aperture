@@ -27,6 +27,19 @@ defmodule Aperture.Session do
   def perform(name, args),
     do: GenServer.call(__MODULE__, {:perform, name, args}, hold_wait_ms() + 60_000)
 
+  @doc """
+  Starts the browser session again on another map, already loaded and checked. Returns when the
+  new session has opened its start page (and signed in, where the map has a login). Anything the
+  old session held is lost.
+  """
+  def switch(map) do
+    SiteMap.put(map)
+    :ok = Supervisor.terminate_child(Aperture.Supervisor, __MODULE__)
+    {:ok, _} = Supervisor.restart_child(Aperture.Supervisor, __MODULE__)
+    _ = page_state()
+    :ok
+  end
+
   @doc "The run's id, the page's state and address, and where its frames are (nil without a screencast)."
   def info, do: GenServer.call(__MODULE__, :info, 60_000)
 

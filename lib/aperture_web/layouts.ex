@@ -17,6 +17,7 @@ defmodule ApertureWeb.Layouts do
           .cols{display:grid;grid-template-columns:3fr 2fr;gap:1.5rem}code{background:#f4f4f4;padding:0 .2rem}
           nav{display:flex;gap:1.5rem;align-items:baseline;border-bottom:1px solid #ccc;padding-bottom:.5rem}nav form{margin-left:auto}
           label{display:block;margin:.5rem 0}input[type=email],input[type=password]{font:inherit;padding:.3rem;width:20rem}
+          .job{border-top:1px solid #ccc}textarea,select,input[type=text]{font:inherit;padding:.3rem;display:block}
           .note{background:#f4f4f4;padding:.5rem 1rem}.once{border:2px solid #b60;padding:.5rem 1rem}td form{display:inline}
         </style>
         <script defer src="/assets/phoenix.min.js">
@@ -30,6 +31,8 @@ defmodule ApertureWeb.Layouts do
         <nav>
           <strong>Aperture</strong>
           <%= if person = assigns[:current_user] do %>
+            <a href="/jobs">Jobs</a>
+            <a href="/runs">Runs</a>
             <a href="/">Control room</a>
             <a :if={Aperture.People.role?(person, "admin")} href="/people">People</a>
             <a href="/password">Password</a>

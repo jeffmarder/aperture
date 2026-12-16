@@ -15,12 +15,22 @@ defmodule ApertureWeb.ControlController do
 
   @doc "An approver's decision on the held action. The audit log records who made it."
   def decide(conn, %{"held" => id, "decision" => decision}) when decision in ~w(approve refuse) do
-    case Session.decide(id, String.to_existing_atom(decision), conn.assigns.current_user.email) do
-      :ok ->
-        redirect(conn, to: "/")
+    person = conn.assigns.current_user
+    run = Aperture.Jobs.running()
+    back = if run, do: "/runs/#{run.id}", else: "/"
 
-      {:error, :not_held} ->
-        conn |> put_flash(:error, "That action is no longer waiting.") |> redirect(to: "/")
+    cond do
+      # Where the setting is on, whoever started the run cannot be the one who approves it.
+      run && Aperture.separate_approval?() && run.started_by == person.email ->
+        conn
+        |> put_flash(:error, "You started this run, so another approver decides this.")
+        |> redirect(to: back)
+
+      Session.decide(id, String.to_existing_atom(decision), person.email) == :ok ->
+        redirect(conn, to: back)
+
+      true ->
+        conn |> put_flash(:error, "That action is no longer waiting.") |> redirect(to: back)
     end
   end
 

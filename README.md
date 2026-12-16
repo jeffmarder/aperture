@@ -128,6 +128,9 @@ the test suite, with a real browser; the last was run by hand.
   browser live and the audit entries as they happen.
 - People who sign in, with roles: an approver decides held actions and is named in the audit log,
   an admin manages who has access.
+- **Jobs.** An author writes a job: a map, instructions for the agent, and the fields to fill in.
+  An operator starts it from a page, and watches the run: the browser live, each call, the action
+  waiting for approval, and the agent's answer at the end. Runs go one at a time.
 - An audit log of every attempt, a recording of each run, and a tool that lists a page's controls
   for whoever is writing a map.
 - Claude Code, unmodified, running in a container with only Aperture's tools, has completed a task
@@ -137,8 +140,9 @@ Not done yet:
 
 - **No real site.** Everything above is against sites written for the purpose. Real applications
   will have controls the format cannot describe yet.
-- **One browser session at a time** and one credential. People can sign in and approve, but
-  cannot yet start a job from the pages; that is next.
+- **One browser session at a time** and one credential, so runs queue.
+- **When the agent needs an action the map lacks**, that is not yet passed to an author as a
+  request. The run ends and the audit log shows the refused calls.
 - **Sites that need a person to sign in** (multi-factor, CAPTCHAs). The intent is that a person
   clears those and the broker keeps the session. Aperture will not try to get around a site's own
   security.
@@ -166,6 +170,8 @@ mix deps.get && (cd priv/driver && npm install)
 mix test --include integration    # drives the practice sites through MCP with a real browser
 mix aperture.user you@example.com admin,approver   # someone to sign in as; prints a password once
 mix run --no-halt                 # the broker on the practice shop; sign in at http://127.0.0.1:4750
+
+mix aperture.user you@example.com admin,approver,author,operator   # to define and start jobs too
 ```
 
 With the broker running, point any MCP client at `http://127.0.0.1:4747/mcp`.
