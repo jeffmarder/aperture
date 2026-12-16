@@ -16,7 +16,7 @@ defmodule Aperture.Integration.DeskTest do
     c = connect()
 
     assert tools(c) ==
-             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets)
+             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets set_due_date)
 
     # Three states share one URL; the heading tells them apart.
     assert {:ok,
@@ -47,6 +47,28 @@ defmodule Aperture.Integration.DeskTest do
 
     assert [%{id: 1, subject: "Printer jam", details: "Tray 2, since Monday.", priority: "High"}] =
              Store.get().tickets
+
+    # A date is refused before the browser is touched unless it is a real day, written one way,
+    # within the map's bounds.
+    assert {:error, format} = call(c, "set_due_date", %{due: "03/09/2027"})
+    assert format =~ "due must be a date written as YYYY-MM-DD"
+    assert {:error, unreal} = call(c, "set_due_date", %{due: "2027-02-30"})
+    assert unreal =~ "due must be a date written as YYYY-MM-DD"
+    assert {:error, early} = call(c, "set_due_date", %{due: "2026-12-31"})
+    assert early =~ "due must be on or after 2027-01-01"
+    assert %{"action" => "set_due_date", "refused" => _} = last_audit()
+
+    # The map allows 2028; the page's own field does not. The broker stops before saving.
+    assert {:error, limit} = call(c, "set_due_date", %{due: "2028-01-15"})
+    assert limit =~ "set_due_date failed at step 1: the page does not accept this date"
+    assert %{"action" => "set_due_date", "ok" => false, "steps_done" => 0} = last_audit()
+    assert [%{due: nil}] = Store.get().tickets
+
+    assert {:ok, %{"state" => "ticket", "page" => due}} =
+             call(c, "set_due_date", %{due: "2027-03-09"})
+
+    assert due =~ "Due: 2027-03-09"
+    assert [%{due: "2027-03-09"}] = Store.get().tickets
 
     # A commit action is held. A person refuses it on the control room: nothing is deleted.
     person = Task.async(fn -> decide_when_held(:refuse) end)
@@ -147,5 +169,28 @@ defmodule Aperture.Integration.DeskTest do
   after
     Application.delete_env(:aperture, :hold_wait_ms)
     Application.delete_env(:aperture, :hold_expiry_ms)
+  end
+
+  @tag :tmp_dir
+  test "a date goes only into a native date field", %{tmp_dir: dir} do
+    # The same desk, with a map that wrongly sends a date to the ticket's subject, a text field.
+    map =
+      "test/support/fixture_desk.yaml"
+      |> File.read!()
+      |> String.replace("subject: {type: string, max_length: 80}", "subject: {type: date}")
+
+    path = Path.join(dir, "desk.yaml")
+    File.write!(path, map)
+    start(path)
+    Store.reset()
+    c = connect()
+
+    assert {:ok, %{"state" => "form"}} = call(c, "new_ticket")
+
+    assert {:error, why} =
+             call(c, "create_ticket", %{subject: "2027-03-09", details: "D", priority: "Low"})
+
+    assert why =~ "create_ticket failed at step 1: the field is not a native date field"
+    assert Store.get().tickets == []
   end
 end

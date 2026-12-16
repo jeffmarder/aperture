@@ -11,10 +11,18 @@ defmodule Aperture.FixtureDesk.Store do
         id: length(s.tickets) + length(s.deleted) + 1,
         subject: subject,
         details: details,
-        priority: priority
+        priority: priority,
+        due: nil
       }
 
       {t, %{s | tickets: s.tickets ++ [t]}}
+    end)
+  end
+
+  def set_due(id, due) do
+    Agent.get_and_update(__MODULE__, fn s ->
+      tickets = Enum.map(s.tickets, &if(&1.id == id, do: %{&1 | due: due}, else: &1))
+      {Enum.find(tickets, &(&1.id == id)), %{s | tickets: tickets}}
     end)
   end
 
@@ -28,7 +36,8 @@ end
 defmodule Aperture.FixtureDesk do
   @moduledoc """
   A single-page ticket desk for tests and demos to drive. Unlike the fixture shop, every screen is
-  at one URL, is drawn by script, and arrives 300 ms late.
+  at one URL, is drawn by script, and arrives 300 ms late. A ticket's due date is a native date
+  field that accepts only 2027.
   """
   use Plug.Router
   alias Aperture.FixtureDesk.Store
@@ -61,6 +70,10 @@ defmodule Aperture.FixtureDesk do
   post "/desk/api/tickets" do
     %{"subject" => subject, "details" => details, "priority" => priority} = conn.body_params
     json(conn, Store.add(subject, details, priority))
+  end
+
+  post "/desk/api/tickets/:id/due" do
+    json(conn, Store.set_due(String.to_integer(id), conn.body_params["due"]))
   end
 
   delete "/desk/api/tickets/:id" do
@@ -118,9 +131,14 @@ defmodule Aperture.FixtureDesk do
 
     function ticket(t) {
       later(() => {
-        app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p><p>Priority: ' + esc(t.priority) + '</p>' +
+        app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p><p>Priority: ' + esc(t.priority) + '</p><p>Due: ' + esc(t.due || 'not set') + '</p>' +
+          '<p><label>Due date <input type="date" id="due" min="2027-01-01" max="2027-12-31"></label> <button id="save">Save due date</button></p>' +
           '<p><button id="delete">Delete ticket</button> <button id="back">Back to tickets</button></p>';
         on('back', () => list(''));
+        on('save', async () => {
+          const body = JSON.stringify({ due: document.getElementById('due').value });
+          ticket(await (await fetch('/desk/api/tickets/' + t.id + '/due', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json());
+        });
         on('delete', async () => { await fetch('/desk/api/tickets/' + t.id, { method: 'DELETE' }); list(''); });
       });
     }

@@ -17,7 +17,7 @@ states:
   ticket:
     url: ^/desk$
     has: [{role: heading, name_matches: '^Ticket #\d+$'}]
-    actions: [back_to_tickets, delete_ticket]
+    actions: [back_to_tickets, set_due_date, delete_ticket]
 
 actions:
   new_ticket:
@@ -58,6 +58,16 @@ actions:
     description: Go back to the list of tickets.
     click: {role: button, name: Back to tickets}
     leads_to: [list]
+  # The map allows a wider range than the page's field does, so the tests can show the page's own
+  # limit being respected.
+  set_due_date:
+    description: Set this ticket's due date, written as YYYY-MM-DD.
+    params:
+      due: {type: date, min: 2027-01-01, max: 2028-06-30}
+    steps:
+      - fill: {role: textbox, name: Due date, value: {param: due}}
+      - click: {role: button, name: Save due date}
+    leads_to: [ticket]
   delete_ticket:
     description: Delete this ticket. This cannot be undone.
     commit: true

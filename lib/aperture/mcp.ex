@@ -24,7 +24,14 @@ defmodule Aperture.MCP do
     frame =
       Enum.reduce(SiteMap.get().actions, frame, fn {name, action}, f ->
         schema =
-          Map.new(action.params, fn {p, _} -> {String.to_atom(p), {:required, :string}} end)
+          Map.new(action.params, fn
+            {p, %{type: :date}} ->
+              {String.to_atom(p),
+               {:required, {:meta, :string, description: "A date, as YYYY-MM-DD"}}}
+
+            {p, _} ->
+              {String.to_atom(p), {:required, :string}}
+          end)
 
         register_tool(f, name, description: action.description, input_schema: schema)
       end)

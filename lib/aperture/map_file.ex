@@ -24,7 +24,8 @@ defmodule Aperture.MapFile do
       actions:
         <action>:
           description: <text shown to the agent>
-          params: {<param>: {type: string, max_length: N, pattern: ..., enum: [...]}}
+          params: {<param>: {type: string, max_length: N, pattern: ..., enum: [...]}
+                   | {type: date, min: YYYY-MM-DD, max: YYYY-MM-DD}}
           commit: true | false           cannot be undone; waits for a person
           leads_to: [<state>, ...]       where the page should be afterwards
           click: <element>               exactly one of click, fill, select, steps
@@ -36,6 +37,10 @@ defmodule Aperture.MapFile do
   thing to click that has no role, `{text: <its exact visible text>}`. Any of them may have an
   `frame: <title>` when it is inside an iframe of that title. A text is a fixed string or
   `{param: <param>}`. A param that chooses an option must have an `enum`.
+
+  A `date` param is a calendar day written as YYYY-MM-DD, optionally no earlier than `min` and no
+  later than `max`. It can only be the value of a fill, and the field it fills must be a native
+  date field (`<input type="date">`).
   """
 
   @version 1
@@ -52,6 +57,18 @@ defmodule Aperture.MapFile do
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
   @reserved ~w(look)
   @max_steps 10
+  @day ~r/^\d{4}-\d{2}-\d{2}$/
+
+  @doc "A calendar day written as YYYY-MM-DD: {:ok, date} or :error."
+  def day(v) when is_binary(v) do
+    with true <- Regex.match?(@day, v), {:ok, date} <- Date.from_iso8601(v) do
+      {:ok, date}
+    else
+      _ -> :error
+    end
+  end
+
+  def day(_), do: :error
 
   @doc "Returns {:ok, map} or {:error, [message]}."
   def load(path) do
@@ -209,8 +226,13 @@ defmodule Aperture.MapFile do
       ) ++
       for(
         %{"select" => %{"option" => %{"param" => p}}} <- steps,
-        is_map(params[p]) and not is_list(params[p]["enum"]),
+        is_map(params[p]) and params[p]["type"] != "date" and not is_list(params[p]["enum"]),
         do: "#{at}: param #{p} chooses an option, so it needs an enum"
+      ) ++
+      for(
+        {p, %{"type" => "date"}} <- params,
+        Enum.any?(steps, &names_with?(&1, p)),
+        do: "#{at}: param #{p} is a date, so it can only be the value of a fill"
       )
   end
 
@@ -300,12 +322,28 @@ defmodule Aperture.MapFile do
   defp text(_, :none, at), do: ["#{at} must be a fixed string"]
   defp text(_, _, at), do: ["#{at} must be a string or {param: <name>}"]
 
+  defp param(p, %{"type" => "date"} = spec, at) do
+    at = "#{at}: param #{p}"
+
+    ident(p, at) ++
+      keys(spec, ~w(type min max), ~w(type), at) ++
+      bound(spec["min"], "#{at}: min") ++
+      bound(spec["max"], "#{at}: max") ++
+      with {:ok, min} <- day(spec["min"]),
+           {:ok, max} <- day(spec["max"]),
+           :gt <- Date.compare(min, max) do
+        ["#{at}: min is after max"]
+      else
+        _ -> []
+      end
+  end
+
   defp param(p, spec, at) when is_map(spec) do
     at = "#{at}: param #{p}"
 
     ident(p, at) ++
       keys(spec, ~w(type max_length pattern enum), ~w(type max_length), at) ++
-      if(spec["type"] == "string", do: [], else: ["#{at}: type must be string"]) ++
+      if(spec["type"] == "string", do: [], else: ["#{at}: type must be string or date"]) ++
       if(is_integer(spec["max_length"]) and spec["max_length"] in 1..1000,
         do: [],
         else: ["#{at}: max_length must be 1 to 1000"]
@@ -325,12 +363,23 @@ defmodule Aperture.MapFile do
 
   defp param(p, _, at), do: ["#{at}: param #{p} must be a mapping"]
 
+  defp bound(nil, _at), do: []
+
+  defp bound(v, at),
+    do: if(day(v) == :error, do: ["#{at} must be a date written as YYYY-MM-DD"], else: [])
+
   defp steps_of(%{"steps" => list}) when is_list(list), do: Enum.filter(list, &is_map/1)
   defp steps_of(a), do: for(op <- ~w(click fill select), is_map_key(a, op), do: %{op => a[op]})
 
   defp uses_param?(step, p) do
     el = step["click"] || step["fill"] || step["select"]
     is_map(el) and %{"param" => p} in [el["name"], el["value"], el["option"], el["text"]]
+  end
+
+  # True when the step uses the param anywhere but as a fill's value.
+  defp names_with?(step, p) do
+    el = step["click"] || step["fill"] || step["select"]
+    is_map(el) and %{"param" => p} in [el["name"], el["option"], el["text"]]
   end
 
   # --- small checks ---------------------------------------------------------------------------
@@ -413,16 +462,25 @@ defmodule Aperture.MapFile do
              Map.new(a["params"] || %{}, fn {p, s} ->
                {p,
                 %{
+                  type: if(s["type"] == "date", do: :date, else: :string),
                   max_length: s["max_length"],
                   pattern: s["pattern"] && Regex.compile!(s["pattern"]),
-                  enum: s["enum"]
+                  enum: s["enum"],
+                  min: bound!(s["min"]),
+                  max: bound!(s["max"])
                 }}
              end),
            steps:
              for step <- steps_of(a), {op, el} <- step do
                el
                |> target()
-               |> Map.merge(%{op: op, value: ref(el["value"]), option: ref(el["option"])})
+               |> Map.merge(%{
+                 op: op,
+                 value: ref(el["value"]),
+                 option: ref(el["option"]),
+                 # The driver then requires a native date field.
+                 date: date_value?(el["value"], a["params"]) || nil
+               })
              end
          }}
       end)
@@ -454,6 +512,12 @@ defmodule Aperture.MapFile do
       text: ref(el["text"]),
       frame: el["frame"]
     }
+
+  defp bound!(nil), do: nil
+  defp bound!(v), do: elem(day(v), 1)
+
+  defp date_value?(%{"param" => p}, %{} = params), do: match?(%{"type" => "date"}, params[p])
+  defp date_value?(_, _), do: false
 
   defp ref(%{"param" => p}), do: {:param, p}
   defp ref(other), do: other

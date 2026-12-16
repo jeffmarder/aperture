@@ -49,12 +49,15 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
   What the agent is shown includes the frames the map names, and no others.
 - An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
 - A parameter is a string with a maximum length and, optionally, a pattern or a list of allowed values.
+- A parameter may instead be a date: a calendar day written as YYYY-MM-DD, optionally with an
+  earliest and a latest day. It can only be typed into a native date field. See below.
 - An action may say which states it leads to (`leads_to`). The broker waits for one of them.
 - The map may list dismissals (`dismiss`): a container, such as a cookie banner or a dialog, and
   one button inside it. See below.
 
 It comes from three small fixtures, which is still little to design from. Not covered yet, and
-needed: date pickers and uploading a file. Also not covered: a frame inside a frame, and anything
+needed: calendars drawn by the page (a date picker that is not a native date field) and uploading
+a file. Also not covered: a frame inside a frame, and anything
 that neither a role and name nor an exact text can find. A frame's origin is not checked: naming a frame in the map trusts
 whatever is loaded in it.
 
@@ -67,6 +70,14 @@ fixture portal has one to prove it. Each dismissal is in the audit log. One that
 Limits: the container must have a role and an accessible name, which many cookie banners lack;
 and which button to click (reject or accept) is the map
 author's choice, made once for everyone.
+
+**Dates (built for native date fields).** A date parameter is checked by the broker before the
+browser is touched: it must be a real day, written YYYY-MM-DD, within the map's bounds. The driver
+then refuses to type it into anything but an `<input type="date">`, and after typing asks the
+field whether it accepts the value. Chrome takes a date outside a field's own `min` and `max`
+without complaint and only marks the field invalid, so without that check the action would go on
+to press Save. When the field does not accept the date the driver empties it and the action stops
+there. The bounds in a map are fixed days; "not before today" cannot be said yet.
 
 **Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
 then until the page reads the same twice, half a second apart. A page that changes later than that
@@ -181,6 +192,20 @@ What it taught:
   decision for 45 s, the agent waited through two 20-second waits and reported the action as held.
 - The first version waited only for the state an action leads to. The search test failed on it:
   the reply carried the list from before the search. Hence the second wait above.
+
+## What dates on the desk showed
+
+2026-12-15. A ticket on the fixture desk has a due date: a native date field that accepts only
+2027, and a button to save it. The map allows a wider range than the field does.
+
+- The integration tests pass: a date in another format, a day that does not exist and a day
+  outside the map's bounds are refused before the browser is touched; a day the map allows and the
+  field does not stops the action before Save; a good day is saved. A map that sends a date to a
+  text field fails at that step.
+- With the driver's two checks turned off, those two tests fail: the out-of-range day is saved,
+  and the date is typed into the text field.
+- Claude Code in the container, asked for a due date of "9 March 2027", called the action with
+  2027-03-09 and it was saved. One run.
 
 ## What the third fixture showed
 

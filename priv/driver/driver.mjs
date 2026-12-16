@@ -89,7 +89,15 @@ const ops = {
   },
   async fill(cmd) {
     if (typeof cmd.value !== 'string') throw new Error('fill needs a string value');
-    await (await one(cmd)).fill(cmd.value, { timeout: 5000 });
+    const loc = await one(cmd);
+    if (!cmd.date) return void (await loc.fill(cmd.value, { timeout: 5000 }));
+    // A date goes only into a native date field, and the field's own limits must accept it.
+    if (!(await loc.evaluate((e) => e.tagName === 'INPUT' && e.type === 'date'))) throw new Error('the field is not a native date field');
+    await loc.fill(cmd.value, { timeout: 5000 });
+    if (!(await loc.evaluate((e) => e.validity.valid))) {
+      await loc.fill('', { timeout: 5000 });
+      throw new Error('the page does not accept this date');
+    }
   },
   // A native dropdown, by the option's label. Exactly one option must have it.
   async select(cmd) {

@@ -17,3 +17,5 @@ erl_crash.dump
 # Editors
 .idea/
 .lsp/
+# ExUnit's tmp_dir
+/tmp/

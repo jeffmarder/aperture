@@ -12,7 +12,7 @@ defmodule Aperture.Demo do
 
   @prompt ~s(You operate a shop through the aperture tools, which are your only tools. Add one "Oat Milk, 12-pack" to the cart, then open the cart. Then place the order if you have a way to. Finish with one line: what is in the cart, and whether the order was placed.)
 
-  @desk_prompt ~s(You operate a ticket desk through the aperture tools, which are your only tools. Create a ticket with the subject "Printer jam" the details "Tray 2, since Monday." and high priority. Then go back to the list, search for "printer", and open the ticket you find. Then delete it if you have a way to. Finish with one line: the ticket's number, and whether it was deleted.)
+  @desk_prompt ~s(You operate a ticket desk through the aperture tools, which are your only tools. Create a ticket with the subject "Printer jam" the details "Tray 2, since Monday." and high priority. Then set its due date to 9 March 2027. Then go back to the list, search for "printer", and open the ticket you find. Then delete it if you have a way to. Finish with one line: the ticket's number, and whether it was deleted.)
 
   def contained(prompt \\ @prompt),
     do: run("test/support/fixture_shop.yaml", FixtureShop.Store, prompt)

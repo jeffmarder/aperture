@@ -59,31 +59,51 @@ defmodule Aperture.SiteMap do
     extra = Map.keys(args) -- Map.keys(params)
 
     bad =
-      Enum.find_value(params, fn {p, spec} ->
-        v = args[p]
-
-        cond do
-          not is_binary(v) or v == "" ->
-            "#{p} must be a non-empty string"
-
-          String.length(v) > spec.max_length ->
-            "#{p} is longer than #{spec.max_length} characters"
-
-          spec.pattern && not Regex.match?(spec.pattern, v) ->
-            "#{p} does not match the allowed pattern"
-
-          spec.enum && v not in spec.enum ->
-            "#{p} must be one of: #{Enum.join(spec.enum, ", ")}"
-
-          true ->
-            nil
-        end
-      end)
+      Enum.find_value(params, fn {p, spec} -> bad_arg(p, spec, args[p]) end)
 
     cond do
       extra != [] -> {:refuse, "unknown argument: #{Enum.join(extra, ", ")}"}
       bad -> {:refuse, bad}
       true -> :ok
+    end
+  end
+
+  # A date is a real calendar day, written one way, within the map's bounds.
+  defp bad_arg(p, %{type: :date} = spec, v) do
+    case Aperture.MapFile.day(v) do
+      {:ok, day} ->
+        cond do
+          spec.min && Date.compare(day, spec.min) == :lt ->
+            "#{p} must be on or after #{spec.min}"
+
+          spec.max && Date.compare(day, spec.max) == :gt ->
+            "#{p} must be on or before #{spec.max}"
+
+          true ->
+            nil
+        end
+
+      :error ->
+        "#{p} must be a date written as YYYY-MM-DD"
+    end
+  end
+
+  defp bad_arg(p, spec, v) do
+    cond do
+      not is_binary(v) or v == "" ->
+        "#{p} must be a non-empty string"
+
+      String.length(v) > spec.max_length ->
+        "#{p} is longer than #{spec.max_length} characters"
+
+      spec.pattern && not Regex.match?(spec.pattern, v) ->
+        "#{p} does not match the allowed pattern"
+
+      spec.enum && v not in spec.enum ->
+        "#{p} must be one of: #{Enum.join(spec.enum, ", ")}"
+
+      true ->
+        nil
     end
   end
 

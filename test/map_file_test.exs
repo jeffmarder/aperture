@@ -105,6 +105,7 @@ defmodule Aperture.MapFileTest do
     assert [%{role: "heading", name: "Tickets"}] = map.states["list"].has
     assert map.actions["create_ticket"].leads_to == ["ticket"]
     assert map.actions["delete_ticket"].commit
+    assert %{type: :date, max: ~D[2028-06-30]} = map.actions["set_due_date"].params["due"]
 
     assert [
              %{op: "fill", value: {:param, "subject"}},
@@ -252,6 +253,49 @@ defmodule Aperture.MapFileTest do
 
     assert errors("login: {start: /in, password: hunter2}\n" <> @good) =~
              "login must be {start: </path>}"
+  end
+
+  test "a date param has optional bounds and nothing else, and is only a fill's value" do
+    date = fn spec, step ->
+      with_line("click: {role: link, name: Go}", "params: {day: #{spec}}\n    #{step}")
+    end
+
+    fill = "fill: {role: textbox, name: Due, value: {param: day}}"
+
+    assert {:ok, %{actions: %{"go" => %{params: %{"day" => day}, steps: [step]}}}} =
+             MapFile.parse(date.("{type: date, min: 2027-01-01, max: 2027-12-31}", fill))
+
+    assert %{type: :date, min: ~D[2027-01-01], max: ~D[2027-12-31]} = day
+    assert %{op: "fill", value: {:param, "day"}, date: true} = step
+
+    assert {:ok, %{actions: %{"go" => %{params: %{"day" => %{min: nil, max: nil}}}}}} =
+             MapFile.parse(date.("{type: date}", fill))
+
+    assert errors(date.("{type: date, min: 01/02/2027}", fill)) =~
+             "param day: min must be a date written as YYYY-MM-DD"
+
+    assert errors(date.("{type: date, max: 2027-02-30}", fill)) =~ "param day: max must be a date"
+
+    assert errors(date.("{type: date, min: 2027-06-01, max: 2027-01-01}", fill)) =~
+             "min is after max"
+
+    assert errors(date.("{type: date, max_length: 10}", fill)) =~ ~s(unknown key "max_length")
+
+    assert errors(date.("{type: datetime, max_length: 10}", fill)) =~
+             "type must be string or date"
+
+    assert errors(date.("{type: date}", "click: {role: link, name: {param: day}}")) =~
+             "param day is a date, so it can only be the value of a fill"
+
+    assert errors(
+             date.("{type: date}", "select: {role: combobox, name: D, option: {param: day}}")
+           ) =~ "param day is a date, so it can only be the value of a fill"
+
+    # A string param's fill is not marked as a date.
+    assert {:ok, %{actions: %{"go" => %{steps: [text]}}}} =
+             MapFile.parse(date.("{type: string, max_length: 10}", fill))
+
+    assert text.date == nil
   end
 
   test "all errors are reported together" do

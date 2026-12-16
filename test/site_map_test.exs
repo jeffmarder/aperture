@@ -91,6 +91,25 @@ defmodule Aperture.SiteMapTest do
     assert {:refuse, _} = SiteMap.check(map, "a", "open", %{"name" => "abc", "url" => "x"})
   end
 
+  test "a date argument is a real day, written one way, within the map's bounds" do
+    {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
+    check = &SiteMap.check(desk, "ticket", "set_due_date", %{"due" => &1})
+
+    assert :ok = check.("2027-01-01")
+    assert :ok = check.("2028-06-30")
+    assert {:refuse, "due must be on or after 2027-01-01"} = check.("2026-12-31")
+    assert {:refuse, "due must be on or before 2028-06-30"} = check.("2028-07-01")
+
+    for bad <- ["03/09/2027", "2027-02-30", "2027-3-9", "2027-03-09T10:00", "+2027-03-09", "", 5] do
+      assert {:refuse, "due must be a date written as YYYY-MM-DD"} = check.(bad)
+    end
+
+    assert SiteMap.commands(desk.actions["set_due_date"], %{"due" => "2027-03-09"}) == [
+             %{op: "fill", role: "textbox", name: "Due date", value: "2027-03-09", date: true},
+             %{op: "click", role: "button", name: "Save due date"}
+           ]
+  end
+
   test "the driver's commands carry the arguments, in order, and nothing the map did not name", %{
     map: map
   } do
