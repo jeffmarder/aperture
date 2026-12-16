@@ -31,6 +31,13 @@ defmodule Aperture.MixProject do
       {:plug, "~> 1.0"},
       {:jason, "~> 1.0"},
       {:yaml_elixir, "~> 2.13"},
+      # The pages people use: sign-in, the control room, the people page.
+      {:phoenix, "~> 1.8"},
+      {:phoenix_live_view, "~> 1.2"},
+      {:phoenix_html, "~> 4.4"},
+      # People and their roles, in one SQLite file.
+      {:ecto_sqlite3, "~> 0.27.0"},
+      {:pbkdf2_elixir, "~> 3.0"},
       # Already here through anubis_mcp; named because the integration tests use it as their HTTP client.
       {:finch, "~> 0.25"}
     ]

@@ -168,20 +168,55 @@ the site's pages: they stay under `.local/`, and only the newest ten runs are ke
 
 **Human approval (built, first version).** A commit action is not performed when the agent calls
 it. The broker holds it, with the page as it was, and does nothing else for that session until a
-person approves or refuses it in the control room (`Aperture.ControlRoom`, a page on its own
-loopback port). On
-approval the broker performs the action itself, if the page is still in the state it was held in.
+person approves or refuses it in the control room. On approval the broker performs the action
+itself, if the page is still in the state it was held in.
 
-- The page's address carries a token made at start-up and logged by the broker. Without it the
-  site being driven, which runs in a browser on the same machine, could approve its own action.
+- Only a signed-in person with the approver role can decide, and the audit entry names them. See
+  "People and roles" below.
 - The agent's call waits 20 seconds for the decision, then is told the action is still held. A
   `look` waits the same way. The wait has to stay under the MCP library's 30-second request
   timeout: a 30-second wait gave the agent an internal error.
 - A held action stays held after the agent has gone, and can still be approved, for ten minutes
   (a setting). After that it is refused without a person.
 - A held action is lost if the session restarts. It is then not done.
-- Not built: who approved (there is no sign-in), approval from another machine, a notice to the
-  person that something is waiting, and more than one held action.
+- Not built: a notice to the person that something is waiting, and more than one held action.
+
+**People and roles (built, first version).** The pages people use are a Phoenix application
+(`lib/aperture_web/`) on the control room's port. It depends on the broker; the broker does not
+depend on it. People sign in with an e-mail address and a password and hold one or more roles:
+
+| Role | May |
+|---|---|
+| operator | watch the control room (starting jobs comes with jobs) |
+| approver | decide the actions held for a person |
+| author | nothing yet (maps and jobs come later) |
+| admin | add people, set their roles, give them a new password |
+
+- People are kept in one SQLite file. Passwords are stored as PBKDF2 hashes. A new or reset
+  password is generated, shown once to whoever asked, and changed by its owner. The first admin is
+  made on the machine itself, with `mix aperture.user`.
+- A signed-in browser holds a signed cookie with the person's id and a stamp of their password.
+  Turning a person off, or changing their password, ends their sessions at the next request.
+- Every form carries the page's own forgery token. This replaces the token that used to be in the
+  control room's address: the site being driven runs in a browser on the same machine and can
+  send requests to the port, but it has no cookie and no token. The integration test sends such a
+  request from the approver's own browser and it is refused.
+- The control room is a live page: it updates without reloading, so a half-read page or a
+  decision in progress is not interrupted. It polls the session a little more than once a second;
+  nothing is pushed yet. It still works, without updating, if the live connection cannot open.
+- It listens on loopback unless told otherwise. For a team, the intent is a proxy that terminates
+  HTTPS in front of it (`APERTURE_PUBLIC_URL`, `APERTURE_CONTROL_BIND`). That arrangement has not
+  been run.
+- There is always at least one active admin: the last cannot be demoted or turned off.
+- Not built: limits on sign-in attempts; a second factor; inviting someone by e-mail; a record of
+  who signed in and when; the rule that whoever started a run may not approve its commits (there
+  are no jobs yet, so nobody starts a run); sign-in on the MCP port.
+- Found while building: with Phoenix present, the MCP library decides whether to serve from a
+  Phoenix setting that is off unless the application was started by `mix phx.server`. The broker
+  served nothing and every integration test failed at the first connection. The broker now tells
+  the library to start.
+- Checked by hand in a real browser, not by the test suite: the live connection opens, and the
+  page follows an action without reloading.
 
 ## What the spike showed
 
@@ -271,7 +306,7 @@ the banner.
   are authored. `mix aperture.recon URL` prints a page's roles and names for the author; recording
   a person doing the task is not started.
 - More than one browser session, and a session identity separate from MCP's.
-- The loopback MCP port and the control room have no sign-in; the control room has a token.
-- Licence. Note that `anubis_mcp` is LGPL-3.0.
+- The loopback MCP port has no sign-in.
+- The licence is the GNU AGPL, version 3. One dependency, `anubis_mcp`, is LGPL-3.0.
 - What the agent may see: redacting parts of the page from its view is designed for and not started.
 - Sites that challenge automated browsers. Aperture does not try to pass as a person.

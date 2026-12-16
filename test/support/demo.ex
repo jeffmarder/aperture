@@ -3,7 +3,7 @@ defmodule Aperture.Demo do
   A task in a fixture, done by Claude Code in the container:
 
       mix run -e 'Aperture.Demo.contained()'    the fixture shop
-      mix run -e 'Aperture.Demo.desk()'         the fixture desk; approve its delete on the page the broker logs
+      mix run -e 'Aperture.Demo.desk()'         the fixture desk; an approver decides its delete in the control room
       mix run -e 'Aperture.Demo.portal()'       the fixture portal, with a cookie banner and dialogs
       mix run -e 'Aperture.Demo.members()'      the fixture members' area, behind a login
       mix run -e 'Aperture.Demo.desk(:approve, 20_000)'   the same, with a stand-in for the person

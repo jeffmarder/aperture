@@ -33,7 +33,7 @@ defmodule Aperture.Session do
   @doc "The action waiting for a person, or nil."
   def held, do: GenServer.call(__MODULE__, :held, 60_000)
 
-  @doc "A person's decision on the held action `id`: :approve or :refuse. :ok, or {:error, :not_held}."
+  @doc "A person's decision on the held action `id`: :approve or :refuse. `by` names them in the audit log. :ok, or {:error, :not_held}."
   def decide(id, decision, by) when decision in [:approve, :refuse],
     do: GenServer.call(__MODULE__, {:decide, id, decision, by}, 60_000)
 

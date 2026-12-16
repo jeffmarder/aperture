@@ -16,7 +16,7 @@ In December 2026 it was split out to stand alone. What carries over:
 | Prism | The design: withheld capabilities, the three zones, maps per application surface, commit actions held for a person | Rewritten here |
 | Prism | The login broker (Node, Playwright): signs in and returns a session | Field heuristics copied to `priv/driver/fields.mjs`; the sign-in adapted in `priv/driver/login.mjs` |
 | Prism | The screencast of the page over the DevTools protocol, and the recorded replay | Adapted in `priv/driver/screencast.mjs`; the replay rewritten as `mix aperture.replay` |
-| Prism | The control room: a page showing the observed run | Rewritten as `Aperture.ControlRoom`, with the approval of held actions |
+| Prism | The control room: a page showing the observed run | Rewritten as a live page (`ApertureWeb.ControlRoomLive`), with the approval of held actions |
 | Prism | Lessons from running a contained agent | Via Daedalus |
 | Daedalus | The contained agent: unmodified Claude Code in a container, one MCP server, allowlisting egress, secrets by file | Images copied to `images/`; the container start-up rewritten in Elixir |
 

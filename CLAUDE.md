@@ -15,9 +15,13 @@ come from: [`docs/lineage.md`](docs/lineage.md).
 - **The broker** (`lib/aperture/`, Elixir/OTP): the application at the repository root. One
   supervised process per browser session (`Session`). It loads and checks the map (`MapFile`,
   `SiteMap`), checks every call, writes the audit log, serves MCP (`MCP`, `Endpoint`), and starts and
-  contains the agent (`Agent`), signs in with its own credential (`Credentials`), and holds commit
-  actions for a person (`ControlRoom`, a local page on :4750 whose address the broker logs, which
-  also shows the browser and the run's audit entries).
+  contains the agent (`Agent`), signs in with its own credential (`Credentials`), holds commit
+  actions for a person, and keeps the people who may sign in and their roles (`People`, `Repo`,
+  one SQLite file under `.local/`).
+- **The pages** (`lib/aperture_web/`, Phoenix and LiveView, on :4750): sign-in, the control room
+  (the browser live, the run's audit entries, the held action for an approver to decide) and the
+  people page for admins. They depend on the broker; the broker never depends on them. No build
+  step: the pages load Phoenix's own shipped scripts.
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
   resolved command at a time, signs in when told to, and mirrors the page as frames under
   `.local/frames`. It holds no policy and is never reachable by the agent.
@@ -44,6 +48,7 @@ mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container on the s
 mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk (also portal, members)
 mix aperture.recon URL   # for a map's author: a page's roles and names
 mix aperture.replay      # a playable file from the newest run's frames
+mix aperture.user EMAIL admin,approver   # add someone who may sign in (the first admin); prints a password once
 (cd priv/driver && node fields.test.mjs)   # the login-field heuristics
 MIX_ENV=prod mix compile --warnings-as-errors   # catches lib/ depending on test/support
 mix hex.audit
@@ -66,6 +71,8 @@ Don't leave `mix run --no-halt` running: stop what you start.
 - **The credential stays with the broker.** It goes to the driver for the sign-in and nowhere else:
   not into a map, a log, the audit log, an error message or anything the agent is shown.
 - **Every attempt is recorded**, refused ones included, by the broker and not by the agent.
+- **A decision has a name on it.** Only a signed-in approver decides a held action. A password is
+  never logged, stored in the clear or shown a second time; database queries are not logged.
 - **Commit actions wait for a person.** Anything that cannot be undone (place, pay, send, delete) is
   marked in the map and held for approval.
 - **Never get around a site's own security.** A person clears MFA, CAPTCHAs and bot checks; Aperture

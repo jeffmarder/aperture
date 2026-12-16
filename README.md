@@ -124,8 +124,10 @@ the test suite, with a real browser; the last was run by hand.
   allow it, and checked against the map's limits before the browser is touched.
 - Sign-in by the broker, in a separate browser context, with a credential the agent never has.
 - Cookie banners and dialogs dismissed by the broker, as the map lists them.
-- Commit actions held for a person, approved or refused in a local **control room** that also
-  shows the browser live and the audit entries as they happen.
+- Commit actions held for a person, approved or refused in a **control room** that also shows the
+  browser live and the audit entries as they happen.
+- People who sign in, with roles: an approver decides held actions and is named in the audit log,
+  an admin manages who has access.
 - An audit log of every attempt, a recording of each run, and a tool that lists a page's controls
   for whoever is writing a map.
 - Claude Code, unmodified, running in a container with only Aperture's tools, has completed a task
@@ -135,8 +137,8 @@ Not done yet:
 
 - **No real site.** Everything above is against sites written for the purpose. Real applications
   will have controls the format cannot describe yet.
-- **One browser session at a time**, one credential, no users or roles, and no sign-in on the
-  control room beyond a token in its address.
+- **One browser session at a time** and one credential. People can sign in and approve, but
+  cannot yet start a job from the pages; that is next.
 - **Sites that need a person to sign in** (multi-factor, CAPTCHAs). The intent is that a person
   clears those and the broker keeps the session. Aperture will not try to get around a site's own
   security.
@@ -162,7 +164,8 @@ You need Elixir 1.19, Node, and Chrome (set `APERTURE_CHROME` if it is not at
 ```sh
 mix deps.get && (cd priv/driver && npm install)
 mix test --include integration    # drives the practice sites through MCP with a real browser
-mix run --no-halt                 # the broker on the practice shop; it logs the control room's address
+mix aperture.user you@example.com admin,approver   # someone to sign in as; prints a password once
+mix run --no-halt                 # the broker on the practice shop; sign in at http://127.0.0.1:4750
 ```
 
 With the broker running, point any MCP client at `http://127.0.0.1:4747/mcp`.
@@ -172,7 +175,7 @@ credential in `.env` (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`):
 
 ```sh
 bin/build-images
-mix run -e 'Aperture.Demo.desk()'   # creates a ticket, then asks to delete it: you approve or refuse
+mix run -e 'Aperture.Demo.desk()'   # creates a ticket, then asks to delete it: you approve or refuse at :4750
 ```
 
 ## Licence

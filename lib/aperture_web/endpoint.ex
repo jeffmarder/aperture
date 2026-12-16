@@ -1,0 +1,26 @@
+defmodule ApertureWeb.Endpoint do
+  @moduledoc false
+  use Phoenix.Endpoint, otp_app: :aperture
+
+  socket("/live", Phoenix.LiveView.Socket,
+    websocket: [connect_info: [session: {ApertureWeb, :session_options, []}]],
+    longpoll: false
+  )
+
+  # Phoenix's and LiveView's own scripts, as they ship. There is no build step.
+  plug(Plug.Static, at: "/assets", from: {:phoenix, "priv/static"}, only: ~w(phoenix.min.js))
+
+  plug(Plug.Static,
+    at: "/assets",
+    from: {:phoenix_live_view, "priv/static"},
+    only: ~w(phoenix_live_view.min.js)
+  )
+
+  plug(Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"])
+  plug(Plug.Head)
+  plug(:session)
+  plug(ApertureWeb.Router)
+
+  defp session(conn, _),
+    do: Plug.Session.call(conn, Plug.Session.init(ApertureWeb.session_options()))
+end

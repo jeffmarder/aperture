@@ -1,0 +1,184 @@
+defmodule ApertureWeb.WebTest do
+  @moduledoc "The pages, without a browser session behind them: signing in, roles, the people page."
+  use ExUnit.Case, async: false
+  import Phoenix.ConnTest
+  alias Aperture.People
+  alias Aperture.People.Person
+
+  @endpoint ApertureWeb.Endpoint
+
+  setup do
+    Aperture.TestSupport.ensure_web()
+    Aperture.Repo.delete_all(Person)
+    :ok
+  end
+
+  defp signed_in(roles) do
+    {:ok, person, password} = People.add("#{Enum.join(roles, "-")}@example.com", roles)
+    conn = post(build_conn(), "/sign-in", %{email: person.email, password: password})
+    assert redirected_to(conn) == "/"
+    {conn, person, password}
+  end
+
+  test "nothing but the sign-in page is served to someone who is not signed in" do
+    for path <- ["/", "/frame", "/people", "/password"] do
+      assert redirected_to(get(build_conn(), path)) == "/sign-in"
+    end
+
+    assert redirected_to(post(build_conn(), "/decide", %{held: "x", decision: "approve"})) ==
+             "/sign-in"
+
+    page = html_response(get(build_conn(), "/sign-in"), 200)
+    assert page =~ "Nobody can sign in yet"
+    assert page =~ "mix aperture.user"
+  end
+
+  test "signing in needs the right password; signing out ends the session" do
+    {:ok, _, password} = People.add("ada@example.com", ~w(admin))
+
+    wrong = post(build_conn(), "/sign-in", %{email: "ada@example.com", password: "nope"})
+    assert redirected_to(wrong) == "/sign-in"
+    assert redirected_to(get(wrong, "/people")) == "/sign-in"
+    refute html_response(get(wrong, "/sign-in"), 200) =~ "Nobody can sign in yet"
+
+    conn = post(build_conn(), "/sign-in", %{email: "ada@example.com", password: password})
+    assert html_response(get(conn, "/people"), 200) =~ "ada@example.com"
+
+    out = post(conn, "/sign-out")
+    assert redirected_to(out) == "/sign-in"
+    assert redirected_to(get(out, "/people")) == "/sign-in"
+  end
+
+  test "only an admin reaches the people page, and only an approver may decide" do
+    {operator, _, _} = signed_in(~w(operator author))
+    assert response(get(operator, "/people"), 403) =~ "Only an admin can do that."
+    assert response(post(operator, "/people", %{email: "x@example.com"}), 403)
+
+    assert response(post(operator, "/decide", %{held: "x", decision: "approve"}), 403) =~
+             "Only an approver can do that."
+
+    assert People.by_email("x@example.com") == nil
+  end
+
+  test "an admin adds people, sets roles and resets passwords; a password is shown once" do
+    {admin, _, _} = signed_in(~w(admin))
+
+    added =
+      html_response(post(admin, "/people", %{email: "bo@example.com", roles: ~w(approver)}), 200)
+
+    [_, password] = Regex.run(~r/this password: <code>([^<]+)<\/code>/, added)
+    assert {:ok, bo} = People.authenticate("bo@example.com", password)
+    assert People.roles(bo) == ~w(approver)
+    refute html_response(get(admin, "/people"), 200) =~ password
+
+    assert redirected_to(post(admin, "/people/#{bo.id}", %{roles: ~w(operator), active: "true"})) ==
+             "/people"
+
+    assert People.roles(People.get(bo.id)) == ~w(operator)
+
+    reset = html_response(post(admin, "/people/#{bo.id}/reset"), 200)
+    [_, second] = Regex.run(~r/this password: <code>([^<]+)<\/code>/, reset)
+    assert :error = People.authenticate("bo@example.com", password)
+    assert {:ok, _} = People.authenticate("bo@example.com", second)
+
+    assert response(post(admin, "/people/999999/reset"), 404)
+    again = post(admin, "/people", %{email: "bo@example.com"})
+    assert Phoenix.Flash.get(again.assigns.flash, :error) == "bo@example.com is already here"
+  end
+
+  test "a session ends when its person is turned off or gets a new password" do
+    {:ok, _, _} = People.add("ada@example.com", ~w(admin))
+    {conn, bo, _} = signed_in(~w(admin operator))
+    assert html_response(get(conn, "/people"), 200)
+
+    {:ok, _} = People.reset_password(bo)
+    assert redirected_to(get(conn, "/people")) == "/sign-in"
+
+    {conn, cy, _} = signed_in(~w(approver))
+    assert html_response(get(conn, "/password"), 200)
+    {:ok, _} = People.update(cy, ~w(approver), false)
+    assert redirected_to(get(conn, "/password")) == "/sign-in"
+  end
+
+  test "a person changes their own password and stays signed in" do
+    {conn, person, password} = signed_in(~w(operator))
+
+    bad = post(conn, "/password", %{current: "wrong", new: "a new long password"})
+    assert Phoenix.Flash.get(bad.assigns.flash, :error) == "The current password is not right."
+
+    done = post(conn, "/password", %{current: password, new: "a new long password"})
+    assert redirected_to(done) == "/"
+    assert html_response(get(done, "/password"), 200)
+    assert {:ok, _} = People.authenticate(person.email, "a new long password")
+    # The session from before the change is over.
+    assert redirected_to(get(conn, "/password")) == "/sign-in"
+  end
+
+  test "the control room says what the agent can do, what is held, and what happened; all of it escaped" do
+    {:ok, map} = Aperture.MapFile.load("test/support/fixture_desk.yaml")
+
+    assigns = %{
+      __changed__: nil,
+      csrf: "token",
+      approver: true,
+      map: map,
+      info: %{run: "r1", state: "ticket", url: "http://127.0.0.1:4749/desk", frames: nil},
+      held: %{
+        id: "h1",
+        action: "delete_ticket",
+        args: %{"note" => "<script>alert(1)</script>"},
+        from: "ticket",
+        since: "2026-12-15T10:00:00Z",
+        expires: "2026-12-15T10:10:00Z",
+        page: "- heading \"Ticket #1\" <b>"
+      },
+      entries: [
+        %{
+          "ts" => "2026-12-15T10:00:00.000Z",
+          "action" => "new_ticket",
+          "args" => %{},
+          "ok" => true,
+          "to" => "form"
+        },
+        %{
+          "ts" => "2026-12-15T10:00:01.000Z",
+          "action" => "open_ticket",
+          "args" => %{"title" => "<i>x"},
+          "refused" => "no"
+        },
+        %{"ts" => "2026-12-15T10:00:02.000Z", "dismiss" => "cookies", "ok" => true},
+        %{
+          "ts" => "2026-12-15T10:00:03.000Z",
+          "action" => "delete_ticket",
+          "decision" => "refuse",
+          "by" => "ada@example.com"
+        }
+      ]
+    }
+
+    render = fn assigns ->
+      assigns
+      |> ApertureWeb.ControlRoomLive.room()
+      |> Phoenix.HTML.Safe.to_iodata()
+      |> IO.iodata_to_binary()
+    end
+
+    html = render.(assigns)
+    assert html =~ "Waiting for approval: delete_ticket"
+    assert html =~ ~s(value="approve")
+    assert html =~ "held for a person each time"
+    assert html =~ "The screencast is off."
+    assert html =~ "done, now on form"
+    assert html =~ "refused: no"
+    assert html =~ "dismissed cookies"
+    assert html =~ "refused by ada@example.com"
+    assert html =~ "&lt;script&gt;alert(1)&lt;/script&gt;"
+    refute html =~ "<script>alert(1)"
+    refute html =~ "<i>x"
+    refute html =~ "<b>"
+
+    watching = render.(%{assigns | approver: false})
+    assert watching =~ "An approver decides this."
+    refute watching =~ ~s(value="approve")
+  end
+end

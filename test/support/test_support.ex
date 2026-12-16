@@ -6,6 +6,13 @@ defmodule Aperture.TestSupport do
 
   @doc "Starts the application if needed and restarts the browser session on `map_path`."
   def start(map_path, wait \\ :known) do
+    # A test that ran without the application may have left the database or the pages running.
+    unless List.keymember?(Application.started_applications(), :aperture, 0) do
+      for name <- [ApertureWeb.Endpoint, Aperture.Repo], pid = Process.whereis(name) do
+        Supervisor.stop(pid)
+      end
+    end
+
     {:ok, _} = Application.ensure_all_started(:aperture)
     {:ok, _} = Application.ensure_all_started(:finch)
 
@@ -82,10 +89,11 @@ defmodule Aperture.TestSupport do
   end
 
   @doc """
-  Waits for an action to be held, then approves or refuses it through the control room, as a
-  person would. Returns the held action. `after_ms` is how long the person takes.
+  Waits for an action to be held, then approves or refuses it. With a signed-in `browser` the
+  decision goes through the control room as a person's would; without one it is made directly, by
+  a stand-in. Returns the held action. `after_ms` is how long the person takes.
   """
-  def decide_when_held(decision, after_ms \\ 0, tries \\ 200)
+  def decide_when_held(decision, after_ms \\ 0, tries \\ 200, browser \\ nil)
       when decision in [:approve, :refuse] do
     # The session may be starting, or starting again: that is "nothing held yet".
     held =
@@ -98,47 +106,117 @@ defmodule Aperture.TestSupport do
     case held do
       nil when tries > 0 ->
         Process.sleep(100)
-        decide_when_held(decision, after_ms, tries - 1)
+        decide_when_held(decision, after_ms, tries - 1, browser)
 
       nil ->
         raise "nothing was held"
 
       held ->
         Process.sleep(after_ms)
-        303 = control_post(%{t: Aperture.ControlRoom.token(), id: held.id, decision: decision})
+
+        if browser do
+          {302, _} = web_post(browser, "/decide", %{held: held.id, decision: decision})
+        else
+          :ok = Aperture.Session.decide(held.id, decision, "a stand-in for the person")
+        end
+
         held
     end
   end
 
-  @doc "POSTs a form to the control room; returns the status."
-  def control_post(form) do
-    {:ok, resp} =
-      Finch.build(
-        :post,
-        "http://127.0.0.1:#{Aperture.ControlRoom.port()}/decide",
-        [{"content-type", "application/x-www-form-urlencoded"}],
-        URI.encode_query(form)
-      )
-      |> Finch.request(@finch)
+  # --- people, and a browser one of them is signed in with ----------------------------------------
 
+  @doc "For tests that do not start the application: the people's database alone."
+  def ensure_repo do
+    unless Process.whereis(Aperture.Repo) do
+      {:ok, _} = Application.ensure_all_started(:ecto_sqlite3)
+      {:ok, pid} = Aperture.Repo.start_link()
+      Process.unlink(pid)
+      Ecto.Migrator.run(Aperture.Repo, :up, all: true, log: false)
+    end
+
+    :ok
+  end
+
+  @doc "For tests that do not start the application: the pages too, without a listening port."
+  def ensure_web do
+    ensure_repo()
+
+    unless Process.whereis(ApertureWeb.Endpoint) do
+      {:ok, _} = Application.ensure_all_started(:phoenix_live_view)
+
+      Application.put_env(
+        :aperture,
+        ApertureWeb.Endpoint,
+        ApertureWeb.endpoint_config(server: false)
+      )
+
+      {:ok, pid} = ApertureWeb.Endpoint.start_link()
+      Process.unlink(pid)
+    end
+
+    :ok
+  end
+
+  @doc "Adds a person with these roles. Returns {email, password}."
+  def person(roles) do
+    email = "#{Enum.join(roles, "-")}-#{System.unique_integer([:positive])}@example.com"
+    {:ok, _, password} = Aperture.People.add(email, roles)
+    {email, password}
+  end
+
+  @doc "A browser nobody is signed in with: it keeps the cookie it is given."
+  def browser, do: start_cookie(%{cookie: nil})
+
+  @doc "A browser signed in, over HTTP, as a new person with these roles."
+  def sign_in(roles) do
+    {email, password} = person(roles)
+    b = browser()
+    {302, b} = web_post(b, "/sign-in", %{email: email, password: password}, :keep)
+    Map.put(b, :email, email)
+  end
+
+  @doc "GETs a page. {status, body}."
+  def web_get(b, path) do
+    {resp, _} = web(b, :get, path, nil)
+    {resp.status, resp.body}
+  end
+
+  @doc "POSTs a form with the page's own forgery token, as the page would. {status, body}, or with :keep, {status, browser}."
+  def web_post(b, path, form, keep \\ nil) do
+    {page, b} = web(b, :get, "/sign-in", nil)
+    [_, token] = Regex.run(~r/name="csrf-token" content="([^"]+)"/, page.body)
+    {resp, b} = web(b, :post, path, URI.encode_query(Map.put(form, :_csrf_token, token)))
+    if keep, do: {resp.status, b}, else: {resp.status, resp.body}
+  end
+
+  @doc "POSTs a form with no forgery token, as another site's page would. Returns the status."
+  def web_forge(b, path, form) do
+    {resp, _} = web(b, :post, path, URI.encode_query(form))
     resp.status
   end
 
-  @doc "GETs the control room with the token; returns its HTML."
-  def control_page do
-    {:ok, %{status: 200, body: body}} =
-      Finch.build(:get, Aperture.ControlRoom.url()) |> Finch.request(@finch)
-
-    body
+  # The cookie is kept in a process so that a browser handed to several calls stays one browser.
+  defp start_cookie(b) do
+    {:ok, jar} = Agent.start(fn -> nil end)
+    Map.put(b, :jar, jar)
   end
 
-  @doc "GETs the control room's newest frame with the given token; returns {status, body}."
-  def control_frame(token) do
+  defp web(b, method, path, body) do
+    cookie = Agent.get(b.jar, & &1)
+
+    headers =
+      [{"content-type", "application/x-www-form-urlencoded"}] ++
+        if(cookie, do: [{"cookie", cookie}], else: [])
+
     {:ok, resp} =
-      Finch.build(:get, "http://127.0.0.1:#{Aperture.ControlRoom.port()}/frame?t=#{token}")
+      Finch.build(method, "http://127.0.0.1:#{ApertureWeb.port()}#{path}", headers, body)
       |> Finch.request(@finch)
 
-    {resp.status, resp.body}
+    for {"set-cookie", value} <- resp.headers,
+        do: Agent.update(b.jar, fn _ -> value |> String.split(";") |> hd() end)
+
+    {resp, b}
   end
 
   @doc "The last line of the audit log, decoded."

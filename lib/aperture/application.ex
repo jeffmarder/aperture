@@ -1,23 +1,31 @@
 defmodule Aperture.Application do
   @moduledoc false
   use Application
+  require Logger
 
   @impl true
   def start(_type, _args) do
     # A map that does not validate stops the application here, with every error listed.
     Aperture.SiteMap.put(Aperture.MapFile.load!(Aperture.map_path()))
-    Aperture.ControlRoom.init_token()
+    Application.put_env(:aperture, ApertureWeb.Endpoint, ApertureWeb.endpoint_config())
+    Logger.info("Sign in to the control room at #{ApertureWeb.url()}")
 
     # Development and test add the fixture shop here (config/config.exs); production adds nothing.
     children =
       Application.get_env(:aperture, :extra_children, []) ++
         [
-          {Aperture.MCP, transport: :streamable_http},
+          # Said outright: left to itself the MCP library starts only when Phoenix is serving
+          # endpoints by Phoenix's own setting, which is off when the application is not started
+          # by `mix phx.server`.
+          {Aperture.MCP, transport: {:streamable_http, start: true}},
           # MCP for clients on this machine.
           {Bandit, plug: Aperture.Endpoint, port: Aperture.port(), ip: {127, 0, 0, 1}},
           Aperture.Session,
-          # Where a person approves or refuses held commit actions.
-          Aperture.ControlRoom,
+          # The people who may sign in. Its table is made or brought up to date at each start.
+          Aperture.Repo,
+          {Ecto.Migrator, repos: [Aperture.Repo], log_migrator_sql: false},
+          # The pages people use: sign-in, the control room, the people page.
+          ApertureWeb.Endpoint,
           # MCP for the contained agent, through the egress container's relay.
           Supervisor.child_spec(
             {Bandit, plug: Aperture.AgentEndpoint, ip: {:local, agent_socket()}, port: 0},

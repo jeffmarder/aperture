@@ -14,6 +14,9 @@ defmodule Aperture.Integration.DeskTest do
     start("test/support/fixture_desk.yaml")
     Store.reset()
     c = connect()
+    # Two people at the control room: one who may decide, and one who may only watch.
+    approver = sign_in(~w(approver))
+    watcher = sign_in(~w(operator))
 
     assert tools(c) ==
              ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket pick_follow_up search_tickets set_due_date set_follow_up)
@@ -106,12 +109,13 @@ defmodule Aperture.Integration.DeskTest do
     assert {:error, bounds} = call(c, "pick_follow_up", %{day: "2025-12-31"})
     assert bounds =~ "day must be on or after 2026-01-01"
 
-    # A commit action is held. A person refuses it on the control room: nothing is deleted.
-    person = Task.async(fn -> decide_when_held(:refuse) end)
+    # A commit action is held. An approver refuses it in the control room: nothing is deleted.
+    person = Task.async(fn -> decide_when_held(:refuse, 0, 200, approver) end)
     assert {:error, refused} = call(c, "delete_ticket")
     assert refused =~ "a person refused delete_ticket"
     assert %{action: "delete_ticket", from: "ticket"} = Task.await(person)
-    assert %{"decision" => "refuse", "by" => "control room"} = last_audit()
+    by = approver.email
+    assert %{"decision" => "refuse", "by" => ^by} = last_audit()
     assert %{deleted: []} = Store.get()
 
     assert {:ok, %{"state" => "list"}} = call(c, "back_to_tickets")
@@ -168,28 +172,59 @@ defmodule Aperture.Integration.DeskTest do
     assert {:ok, %{"held" => _}} = call(c, "look")
 
     held = Aperture.Session.held()
-    assert control_post(%{t: "wrong", id: held.id, decision: "approve"}) == 403
-    assert control_post(%{id: held.id, decision: "approve"}) == 403
+    decision = %{held: held.id, decision: "approve"}
+    # Nobody signed in is sent to sign in. A request without the page's own token, as another
+    # site's page would send it, is refused even from the approver's browser. Someone who is not
+    # an approver is refused.
+    assert {302, _} = web_post(browser(), "/decide", decision)
+    assert web_forge(approver, "/decide", decision) == 403
+    assert {403, only} = web_post(watcher, "/decide", decision)
+    assert only =~ "Only an approver can do that."
+    assert Aperture.Session.held().id == held.id
     assert %{deleted: []} = Store.get()
 
     # The page shows what is held, escaped. A person approves; the broker does it.
-    assert control_page() =~ "Waiting for you: delete_ticket"
-    assert control_page() =~ "Ticket #2"
-    assert control_page() =~ "held for a person"
-    assert control_page() =~ "create_ticket"
+    assert {200, room} = web_get(approver, "/")
+    assert room =~ "Waiting for approval: delete_ticket"
+    assert room =~ "Ticket #2"
+    assert room =~ "held for a person"
+    assert room =~ "create_ticket"
+    assert room =~ ~s(value="approve")
 
-    # The control room also shows the browser: the newest frame of the screencast, to the token only.
-    assert {200, <<0xFF, 0xD8, _::binary>>} = control_frame(Aperture.ControlRoom.token())
-    assert {403, _} = control_frame("wrong")
+    # Someone who is not an approver sees what is held, and is not offered the decision.
+    assert {200, watching} = web_get(watcher, "/")
+    assert watching =~ "Waiting for approval: delete_ticket"
+    assert watching =~ "An approver decides this."
+    refute watching =~ ~s(value="approve")
+
+    # The control room also shows the browser: the newest frame of the screencast, to people
+    # who are signed in.
+    assert {200, <<0xFF, 0xD8, _::binary>>} = web_get(approver, "/frame")
+    assert {302, _} = web_get(browser(), "/frame")
+
+    # The live page's scripts are served to a plain request, as a browser's script tag makes it.
+    for script <- ~w(/app.js /assets/phoenix.min.js /assets/phoenix_live_view.min.js) do
+      assert {200, _} = web_get(browser(), script)
+    end
+
+    assert {302, _} = web_get(browser(), "/")
     Application.put_env(:aperture, :hold_wait_ms, 20_000)
     waiting = Task.async(fn -> call(c, "look") end)
-    decide_when_held(:approve, 300)
+    decide_when_held(:approve, 300, 200, approver)
 
     assert {:ok, %{"state" => "list", "last_decision" => %{"outcome" => "approved and done"}}} =
              Task.await(waiting, 20_000)
 
-    assert %{"action" => "delete_ticket", "ok" => true, "decision" => "approve", "to" => "list"} =
-             last_audit()
+    assert %{
+             "action" => "delete_ticket",
+             "ok" => true,
+             "decision" => "approve",
+             "to" => "list",
+             "by" => ^by
+           } = last_audit()
+
+    assert {200, after_it} = web_get(approver, "/")
+    assert after_it =~ "approved by #{by}, done"
 
     assert %{tickets: [%{id: 1}], deleted: [2]} = Store.get()
     assert Aperture.Session.held() == nil
