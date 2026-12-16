@@ -17,7 +17,7 @@ states:
   ticket:
     url: ^/desk$
     has: [{role: heading, name_matches: '^Ticket #\d+$'}]
-    actions: [back_to_tickets, set_due_date, delete_ticket]
+    actions: [back_to_tickets, set_due_date, set_follow_up, delete_ticket]
 
 actions:
   new_ticket:
@@ -67,6 +67,15 @@ actions:
     steps:
       - fill: {role: textbox, name: Due date, value: {param: due}}
       - click: {role: button, name: Save due date}
+    leads_to: [ticket]
+  # A text field that wants the date the way the site writes it.
+  set_follow_up:
+    description: Set the day to follow up on this ticket, written as YYYY-MM-DD.
+    params:
+      day: {type: date}
+    steps:
+      - fill: {role: textbox, name: Follow-up date, value: {param: day}, format: MM/dd/yyyy}
+      - click: {role: button, name: Save follow-up}
     leads_to: [ticket]
   delete_ticket:
     description: Delete this ticket. This cannot be undone.

@@ -12,16 +12,20 @@ defmodule Aperture.FixtureDesk.Store do
         subject: subject,
         details: details,
         priority: priority,
-        due: nil
+        due: nil,
+        follow_up: nil
       }
 
       {t, %{s | tickets: s.tickets ++ [t]}}
     end)
   end
 
-  def set_due(id, due) do
+  def set_due(id, due), do: set(id, :due, due)
+  def set_follow_up(id, day), do: set(id, :follow_up, day)
+
+  defp set(id, key, value) do
     Agent.get_and_update(__MODULE__, fn s ->
-      tickets = Enum.map(s.tickets, &if(&1.id == id, do: %{&1 | due: due}, else: &1))
+      tickets = Enum.map(s.tickets, &if(&1.id == id, do: Map.put(&1, key, value), else: &1))
       {Enum.find(tickets, &(&1.id == id)), %{s | tickets: tickets}}
     end)
   end
@@ -37,7 +41,7 @@ defmodule Aperture.FixtureDesk do
   @moduledoc """
   A single-page ticket desk for tests and demos to drive. Unlike the fixture shop, every screen is
   at one URL, is drawn by script, and arrives 300 ms late. A ticket's due date is a native date
-  field that accepts only 2027.
+  field that accepts only 2027; its follow-up date is a text field that wants MM/DD/YYYY.
   """
   use Plug.Router
   alias Aperture.FixtureDesk.Store
@@ -74,6 +78,10 @@ defmodule Aperture.FixtureDesk do
 
   post "/desk/api/tickets/:id/due" do
     json(conn, Store.set_due(String.to_integer(id), conn.body_params["due"]))
+  end
+
+  post "/desk/api/tickets/:id/follow_up" do
+    json(conn, Store.set_follow_up(String.to_integer(id), conn.body_params["day"]))
   end
 
   delete "/desk/api/tickets/:id" do
@@ -133,7 +141,14 @@ defmodule Aperture.FixtureDesk do
       later(() => {
         app.innerHTML = '<h1>Ticket #' + t.id + '</h1><p>' + esc(t.subject) + '</p><p>' + esc(t.details) + '</p><p>Priority: ' + esc(t.priority) + '</p><p>Due: ' + esc(t.due || 'not set') + '</p>' +
           '<p><label>Due date <input type="date" id="due" min="2027-01-01" max="2027-12-31"></label> <button id="save">Save due date</button></p>' +
+          '<p>Follow-up: ' + esc(t.follow_up || 'not set') + '</p>' +
+          '<p><label>Follow-up date <input id="fu" placeholder="MM/DD/YYYY"></label> <button id="savefu">Save follow-up</button></p><p id="fuerr"></p>' +
           '<p><button id="delete">Delete ticket</button> <button id="back">Back to tickets</button></p>';
+        on('savefu', async () => {
+          const day = document.getElementById('fu').value;
+          if (!/^\d\d\/\d\d\/\d{4}$/.test(day)) { document.getElementById('fuerr').textContent = 'Enter the date as MM/DD/YYYY.'; return; }
+          ticket(await (await fetch('/desk/api/tickets/' + t.id + '/follow_up', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ day }) })).json());
+        });
         on('back', () => list(''));
         on('save', async () => {
           const body = JSON.stringify({ due: document.getElementById('due').value });

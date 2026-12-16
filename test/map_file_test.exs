@@ -298,6 +298,36 @@ defmodule Aperture.MapFileTest do
     assert text.date == nil
   end
 
+  test "a fill can say how the site writes a date" do
+    fill = fn format, type ->
+      with_line(
+        "click: {role: link, name: Go}",
+        "params: {day: {type: #{type}}}\n    fill: {role: textbox, name: Due, value: {param: day}, format: #{format}}"
+      )
+    end
+
+    assert {:ok, %{actions: %{"go" => %{steps: [step]}}}} =
+             MapFile.parse(fill.("MM/dd/yyyy", "date"))
+
+    assert step.date == nil
+    assert Aperture.DateFormat.render(step.format, ~D[2027-03-09]) == "03/09/2027"
+
+    assert errors(fill.("MM/yyyy", "date")) =~
+             "format must have a day, a month, a year, and no other part"
+
+    assert errors(fill.("DD/MM/YYYY", "date")) =~ ~s(format does not know "DD")
+
+    assert errors(fill.("MM/dd/yyyy", "string, max_length: 10")) =~
+             "a fill with a format needs a date param as its value"
+
+    assert errors(
+             with_line(
+               "click: {role: link, name: Go}",
+               "click: {role: link, name: Go, format: d}"
+             )
+           ) =~ ~s(unknown key "format")
+  end
+
   test "all errors are reported together" do
     assert {:error, errors} = MapFile.parse("aperture_map: 2\napp: 3\n")
     assert length(errors) >= 5

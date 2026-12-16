@@ -16,7 +16,7 @@ defmodule Aperture.Integration.DeskTest do
     c = connect()
 
     assert tools(c) ==
-             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets set_due_date)
+             ~w(back_to_tickets cancel create_ticket delete_ticket look new_ticket open_ticket search_tickets set_due_date set_follow_up)
 
     # Three states share one URL; the heading tells them apart.
     assert {:ok,
@@ -69,6 +69,15 @@ defmodule Aperture.Integration.DeskTest do
 
     assert due =~ "Due: 2027-03-09"
     assert [%{due: "2027-03-09"}] = Store.get().tickets
+
+    # This field is plain text and wants MM/DD/YYYY. The agent still gives the day one way; the
+    # broker writes it the site's way.
+    assert {:ok, %{"state" => "ticket", "page" => follow}} =
+             call(c, "set_follow_up", %{day: "2027-04-01"})
+
+    assert follow =~ "Follow-up: 04/01/2027"
+    assert [%{follow_up: "04/01/2027"}] = Store.get().tickets
+    assert %{"action" => "set_follow_up", "args" => %{"day" => "2027-04-01"}} = last_audit()
 
     # A commit action is held. A person refuses it on the control room: nothing is deleted.
     person = Task.async(fn -> decide_when_held(:refuse) end)

@@ -117,6 +117,15 @@ defmodule Aperture.SiteMap do
       {k, {:param, p}} -> {k, args[p]}
       kv -> kv
     end)
+    |> written()
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
+
+  # A date going into a field that wants it in the site's own format.
+  defp written(%{format: [_ | _] = format, value: value} = cmd) do
+    {:ok, day} = Aperture.MapFile.day(value)
+    %{cmd | value: Aperture.DateFormat.render(format, day), format: nil}
+  end
+
+  defp written(cmd), do: cmd
 end

@@ -50,7 +50,8 @@ The format so far (`Aperture.MapFile` documents it; `test/support/` has two maps
 - An element is found by role and accessible name. The name is fixed, a pattern, or a parameter.
 - A parameter is a string with a maximum length and, optionally, a pattern or a list of allowed values.
 - A parameter may instead be a date: a calendar day written as YYYY-MM-DD, optionally with an
-  earliest and a latest day. It can only be typed into a native date field. See below.
+  earliest and a latest day. It is typed into a native date field, or, when the step says how
+  the site writes dates (`format: MM/dd/yyyy`), into a text field in that format. See below.
 - An action may say which states it leads to (`leads_to`). The broker waits for one of them.
 - The map may list dismissals (`dismiss`): a container, such as a cookie banner or a dialog, and
   one button inside it. See below.
@@ -78,6 +79,13 @@ field whether it accepts the value. Chrome takes a date outside a field's own `m
 without complaint and only marks the field invalid, so without that check the action would go on
 to press Save. When the field does not accept the date the driver empties it and the action stops
 there. The bounds in a map are fixed days; "not before today" cannot be said yet.
+
+Many sites take a date in a text field, in their own format, often next to a calendar they draw.
+A fill can name that format from a small fixed vocabulary (day, month, year and weekday in a few
+forms, English names, quoted text). The agent still gives the day as YYYY-MM-DD and the audit log
+records it that way; the broker writes it the site's way before the driver types it. Nothing
+checks that the site understood what was typed: the page the agent is shown afterwards is the
+evidence.
 
 **Waiting is a heuristic.** After an action the broker waits for a state the action leads to, and
 then until the page reads the same twice, half a second apart. A page that changes later than that

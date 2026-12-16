@@ -40,7 +40,9 @@ defmodule Aperture.MapFile do
 
   A `date` param is a calendar day written as YYYY-MM-DD, optionally no earlier than `min` and no
   later than `max`. It can only be the value of a fill, and the field it fills must be a native
-  date field (`<input type="date">`).
+  date field (`<input type="date">`), unless the fill says how the site writes dates:
+  `fill: {..., value: {param: <date param>}, format: MM/dd/yyyy}` types the day in that format
+  into an ordinary text field. `Aperture.DateFormat` lists what a format may contain.
   """
 
   @version 1
@@ -233,6 +235,11 @@ defmodule Aperture.MapFile do
         {p, %{"type" => "date"}} <- params,
         Enum.any?(steps, &names_with?(&1, p)),
         do: "#{at}: param #{p} is a date, so it can only be the value of a fill"
+      ) ++
+      for(
+        %{"fill" => %{"format" => _} = el} <- steps,
+        not date_value?(el["value"], params),
+        do: "#{at}: a fill with a format needs a date param as its value"
       )
   end
 
@@ -262,7 +269,13 @@ defmodule Aperture.MapFile do
     case Enum.at(s, 0) do
       {op, el} when is_map_key(@ops, op) ->
         {roles, extra} = @ops[op]
-        element(el, roles, params, at, frame: true, extra: extra, text: op == "click")
+
+        element(el, roles, params, at,
+          frame: true,
+          extra: extra,
+          text: op == "click",
+          format: op == "fill"
+        )
 
       _ ->
         [bad_step(at)]
@@ -289,7 +302,9 @@ defmodule Aperture.MapFile do
     extra = opts[:extra]
 
     allowed =
-      ~w(role name name_matches) ++ if(opts[:frame], do: ["frame"], else: []) ++ List.wrap(extra)
+      ~w(role name name_matches) ++
+        if(opts[:frame], do: ["frame"], else: []) ++
+        if(opts[:format], do: ["format"], else: []) ++ List.wrap(extra)
 
     keys(el, allowed, ["role"], at) ++
       if(el["role"] in roles,
@@ -303,10 +318,27 @@ defmodule Aperture.MapFile do
         _ -> ["#{at}: give name or name_matches, not both"]
       end ++
       frame(el, at) ++
-      if(extra, do: text(el[extra], params, "#{at}: #{extra}"), else: [])
+      if(extra, do: text(el[extra], params, "#{at}: #{extra}"), else: []) ++
+      if(opts[:format] && is_map_key(el, "format"),
+        do: written(el["format"], [:day, :month, :year], "#{at}: format"),
+        else: []
+      )
   end
 
   defp element(_, _, _, at, _), do: ["#{at} must be a mapping"]
+
+  # A date format that has exactly these parts of a date (a weekday may come with them).
+  defp written(format, parts, at) do
+    case Aperture.DateFormat.parse(format) do
+      {:ok, tokens} ->
+        if Enum.sort(Aperture.DateFormat.parts(tokens) -- [:weekday]) == Enum.sort(parts),
+          do: [],
+          else: ["#{at} must have #{Enum.map_join(parts, ", ", &"a #{&1}")}, and no other part"]
+
+      {:error, why} ->
+        ["#{at} #{why}"]
+    end
+  end
 
   defp frame(%{"frame" => f}, at) when not (is_binary(f) and f != ""),
     do: ["#{at}: frame must be the frame's title"]
@@ -478,8 +510,11 @@ defmodule Aperture.MapFile do
                  op: op,
                  value: ref(el["value"]),
                  option: ref(el["option"]),
-                 # The driver then requires a native date field.
-                 date: date_value?(el["value"], a["params"]) || nil
+                 # How the site writes a date, when the fill says so. Without it the driver
+                 # requires a native date field.
+                 format: el["format"] && elem(Aperture.DateFormat.parse(el["format"]), 1),
+                 date:
+                   (date_value?(el["value"], a["params"]) and not is_map_key(el, "format")) || nil
                })
              end
          }}

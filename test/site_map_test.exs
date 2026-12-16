@@ -110,6 +110,15 @@ defmodule Aperture.SiteMapTest do
            ]
   end
 
+  test "a date is written in the site's format before the driver sees it" do
+    {:ok, desk} = MapFile.load("test/support/fixture_desk.yaml")
+
+    assert SiteMap.commands(desk.actions["set_follow_up"], %{"day" => "2027-03-09"}) == [
+             %{op: "fill", role: "textbox", name: "Follow-up date", value: "03/09/2027"},
+             %{op: "click", role: "button", name: "Save follow-up"}
+           ]
+  end
+
   test "the driver's commands carry the arguments, in order, and nothing the map did not name", %{
     map: map
   } do
