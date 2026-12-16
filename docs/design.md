@@ -258,7 +258,25 @@ of its own, only words for the agent.
   is still what the agent is shown, but the library's check of each call against it is now
   replaced by one that passes everything, so the broker checks every call and records it. This
   leans on a field of the library's tool record, and is to be looked at when the library changes.
-  A call to a name that is no tool at all is still answered by the library and not recorded.
+  A call to a name that is no tool at all is answered by the library too. A plug in front of the
+  library (`Aperture.Unmapped`) reads each request first and has the session record such a call;
+  the library still gives the answer.
+- **A request.** "The agent could not, because no action exists" is a normal outcome with a
+  name, not an error. During a run the agent has a tool, `request_action`, with one argument:
+  what it needed to do and where. It is the second tool that is not from the map, and like
+  `report` it reaches nothing on the site. The broker keeps the words with the run, the map,
+  and the page the agent was on (the state and the address), and records the attempt. Asking
+  makes nothing available: the agent is told so, and the tests check it. At most five in a run.
+- A run that finished and asked for something ends as "needs action" in place of "done". What
+  it could do is done; its answer and its result are kept as usual.
+- The Requests page lists what is open. Anyone signed in reads it; an author closes each one as
+  "the map has it now" or "it should not exist". The agent's words are text from an agent:
+  shown to a person, escaped, and never acted on by the broker.
+- Checked with Claude Code in the container: asked to file a ticket, assign it and label it on
+  a map with no way to assign or label, it filed the ticket, called `request_action` once
+  naming both, reported the ticket number, and said in its answer what it had not done.
+- Not built for requests: turning one into a draft action; telling the operator when the map
+  has changed so the job can be run again; grouping the same need across runs.
 - **A list.** An operator can upload a CSV file to start a job once for each row. The header row
   must name every field of the job, in any capitals; other columns are kept. A refusal says what
   the header row has, and notices a file separated by semicolons or tabs. Nothing starts unless every row is
@@ -281,8 +299,7 @@ of its own, only words for the agent.
   Nothing starts by itself after a restart.
 - `APERTURE_SEPARATE_APPROVAL=1`: whoever started a run cannot decide its held actions, even as
   an approver. Off unless set.
-- Not built: passing "the agent needed an action that does not exist" to an author as a request;
-  editing maps on a page; a job on a schedule; more than one run at a time; choosing the model
+- Not built: editing maps on a page; a job on a schedule; more than one run at a time; choosing the model
   or the limits per job; deleting a job.
 - Found on the first run started from the page: the agent had no tools. The egress container
   was up but not yet listening when the agent's container started (it refused connections 300 ms

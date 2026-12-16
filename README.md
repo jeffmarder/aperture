@@ -134,6 +134,9 @@ the test suite, with a real browser; the last was run by hand.
 - **Results.** A job can name the columns of a result. The agent reports them through one tool
   that takes those columns and nothing else, and the broker writes the run out as CSV. The agent
   never writes a file.
+- **Requests.** When a task needs something no action does, the agent says so through one tool,
+  and carries on with what it can do. The run ends as "needs action", and what it asked for is
+  on a page for whoever writes the map: add the action, or decide it should not exist.
 - **Lists.** An operator can upload a CSV file to start a job once for each row, and download the
   list again with what each row found and how it ended.
 - An audit log of every attempt, a recording of each run, and a tool that lists a page's controls
@@ -146,8 +149,6 @@ Not done yet:
 - **No real site.** Everything above is against sites written for the purpose. Real applications
   will have controls the format cannot describe yet.
 - **One browser session at a time** and one credential, so runs queue.
-- **When the agent needs an action the map lacks**, that is not yet passed to an author as a
-  request. The run ends and the audit log shows the refused calls.
 - **Sites that need a person to sign in** (multi-factor, CAPTCHAs). The intent is that a person
   clears those and the broker keeps the session. Aperture will not try to get around a site's own
   security.

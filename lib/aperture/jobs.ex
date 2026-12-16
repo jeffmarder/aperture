@@ -7,7 +7,7 @@ defmodule Aperture.Jobs do
   Runs go one at a time, in the order they were started: there is one browser session.
   """
   import Ecto.Query
-  alias Aperture.Jobs.{Batch, Job, Run}
+  alias Aperture.Jobs.{Batch, Job, Request, Run}
   alias Aperture.Repo
 
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
@@ -408,7 +408,7 @@ defmodule Aperture.Jobs do
           nil
       end
 
-    Aperture.Session.reported(values, problem)
+    Aperture.Session.noted("report", values, problem)
 
     if problem do
       {:error, problem}
@@ -417,6 +417,75 @@ defmodule Aperture.Jobs do
       :ok
     end
   end
+
+  # --- what the agent needed and the map does not have -------------------------------------------
+
+  @max_need 1000
+  @max_requests 5
+
+  @doc """
+  Takes the agent's word that the task needs something no action does. It is kept as a request
+  for whoever writes the map, with the page it was made on. Nothing becomes available because
+  of it. The session writes the attempt to the audit log. :ok or {:error, reason}.
+  """
+  def ask(values) when is_map(values) do
+    values = Map.new(values, fn {k, v} -> {to_string(k), v} end)
+    run = reporting() && run(reporting())
+    need = values["need"]
+
+    problem =
+      cond do
+        is_nil(run) ->
+          "There is no run to pass this on from."
+
+        not is_binary(need) or String.trim(need) == "" ->
+          "need is missing: say what you needed to do, and on which page."
+
+        Map.keys(values) != ["need"] ->
+          "Give need and nothing else."
+
+        String.length(need) > @max_need ->
+          "need is longer than #{@max_need} characters."
+
+        length(asked(run)) >= @max_requests ->
+          "This run has already asked #{@max_requests} times. Finish with what you can do."
+
+        true ->
+          nil
+      end
+
+    at = Aperture.Session.noted("request_action", values, problem)
+
+    if problem do
+      {:error, problem}
+    else
+      Repo.insert!(%Request{
+        run_id: run.id,
+        job_name: run.job_name,
+        map: run.map,
+        state: at.state,
+        url: at.url,
+        need: String.trim(need)
+      })
+
+      :ok
+    end
+  end
+
+  @doc "What a run asked for, oldest first."
+  def asked(%Run{id: id}), do: Repo.all(from q in Request, where: q.run_id == ^id, order_by: q.id)
+
+  @doc "Requests, newest first: those still open, or with `:all` every one."
+  def requests(which \\ :open) do
+    query = from q in Request, order_by: [desc: q.id], limit: 200
+    Repo.all(if which == :open, do: where(query, [q], q.status == "open"), else: query)
+  end
+
+  def request(id), do: Repo.get(Request, id)
+
+  @doc "An author closes a request: the map now has the action (done), or it should not (dismissed)."
+  def close(%Request{} = request, status, %{email: by}) when status in ~w(done dismissed),
+    do: request |> Ecto.Changeset.change(status: status, closed_by: by) |> Repo.update!()
 
   @doc "A run as CSV: a header row and one row. Who, when, how it ended, its values, what was reported."
   def csv(%Run{} = run) do

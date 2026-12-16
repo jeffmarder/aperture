@@ -71,7 +71,7 @@ defmodule Aperture.MapFile do
     "select" => {@select_roles, "option"}
   }
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
-  @reserved ~w(look report)
+  @reserved ~w(look report request_action)
   @max_steps 10
   @day ~r/^\d{4}-\d{2}-\d{2}$/
 

@@ -35,7 +35,8 @@ defmodule Aperture.Jobs.Run do
     # Where the run came from a list: the batch, and which of its rows (0 is the first).
     field :batch_id, :id
     field :row, :integer
-    # queued, running, done, failed or stopped
+    # queued, running, done, "needs action" (it finished, and asked for an action the map lacks),
+    # failed or stopped
     field :status, :string
     field :result, :string
     # The broker's own id for the browser session of this run: audit entries and frames carry it.
@@ -60,6 +61,29 @@ defmodule Aperture.Jobs.Batch do
     field :rows, :string
     # The job's result columns when the batch was started.
     field :columns, :string, default: ""
+    timestamps(type: :utc_datetime)
+  end
+end
+
+defmodule Aperture.Jobs.Request do
+  @moduledoc """
+  Something an agent needed during a run that no action in the map does. A normal outcome, not an
+  error: it goes to whoever writes the map, who adds the action or decides it should not exist.
+  """
+  use Ecto.Schema
+
+  schema "requests" do
+    field :run_id, :id
+    field :job_name, :string
+    field :map, :string
+    # The page the agent was on when it asked: the state the map calls it, and its address.
+    field :state, :string
+    field :url, :string
+    # The agent's own words. Text from an agent: shown to a person, never acted on by the broker.
+    field :need, :string
+    # open, done or dismissed
+    field :status, :string, default: "open"
+    field :closed_by, :string
     timestamps(type: :utc_datetime)
   end
 end

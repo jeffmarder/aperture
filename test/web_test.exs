@@ -88,6 +88,7 @@ defmodule ApertureWeb.WebTest do
   end
 
   test "an author defines jobs, an operator starts them, and neither does the other's part" do
+    Aperture.Repo.delete_all(Aperture.Jobs.Request)
     Aperture.Repo.delete_all(Aperture.Jobs.Run)
     Aperture.Repo.delete_all(Aperture.Jobs.Batch)
     Aperture.Repo.delete_all(Aperture.Jobs.Job)
@@ -202,6 +203,40 @@ defmodule ApertureWeb.WebTest do
              "subject,customer,run,status,ticket_number,reported,answer\r\nJam,Ada,"
 
     assert redirected_to(get(build_conn(), "/batches/#{batch.id}/result.csv")) == "/sign-in"
+  end
+
+  test "requests are read by anyone signed in and closed by an author" do
+    Aperture.Repo.delete_all(Aperture.Jobs.Request)
+    {author, person, _} = signed_in(~w(author))
+    {operator, _, _} = signed_in(~w(operator))
+    assert redirected_to(get(build_conn(), "/requests")) == "/sign-in"
+    assert html_response(get(operator, "/requests"), 200) =~ "None are open."
+
+    request =
+      Aperture.Repo.insert!(%Aperture.Jobs.Request{
+        job_name: "File a ticket",
+        map: "fixture_desk.yaml",
+        state: "form",
+        url: "http://127.0.0.1:4749/desk",
+        need: "<b>Attach</b> a file."
+      })
+
+    # The agent's words are shown as text, never as markup.
+    page = html_response(get(operator, "/requests"), 200)
+    assert page =~ "&lt;b&gt;Attach&lt;/b&gt; a file."
+    refute page =~ "It should not exist"
+    assert html_response(get(author, "/requests"), 200) =~ "It should not exist"
+
+    assert response(post(operator, "/requests/#{request.id}", %{status: "dismissed"}), 403)
+
+    assert redirected_to(post(author, "/requests/#{request.id}", %{status: "dismissed"})) ==
+             "/requests"
+
+    assert %{status: "dismissed", closed_by: by} = Aperture.Jobs.request(request.id)
+    assert by == person.email
+    assert html_response(get(author, "/requests"), 200) =~ "None are open."
+    assert html_response(get(author, "/requests?all"), 200) =~ "dismissed by #{person.email}"
+    assert response(post(author, "/requests/999999", %{status: "done"}), 404)
   end
 
   test "a session ends when its person is turned off or gets a new password" do

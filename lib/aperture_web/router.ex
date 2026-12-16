@@ -56,6 +56,7 @@ defmodule ApertureWeb.Router do
     get "/frame", ControlController, :frame
 
     get "/jobs", JobsController, :index
+    get "/requests", JobsController, :requests
     get "/runs/:id/result.csv", JobsController, :result
     get "/batches/:id/result.csv", JobsController, :batch_result
 
@@ -81,6 +82,7 @@ defmodule ApertureWeb.Router do
     post "/jobs", JobsController, :create
     get "/jobs/:id/edit", JobsController, :edit
     post "/jobs/:id", JobsController, :update
+    post "/requests/:id", JobsController, :close_request
   end
 
   scope "/", ApertureWeb do

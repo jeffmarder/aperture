@@ -33,6 +33,7 @@ defmodule ApertureWeb.Layouts do
           <%= if person = assigns[:current_user] do %>
             <a href="/jobs">Jobs</a>
             <a href="/runs">Runs</a>
+            <a href="/requests">Requests</a>
             <a href="/">Control room</a>
             <a :if={Aperture.People.role?(person, "admin")} href="/people">People</a>
             <a href="/password">Password</a>

@@ -4,8 +4,10 @@ defmodule Aperture.MCP do
   changes: the session refuses (and audits) a call the current page does not expose. Anything not
   in the map is not a tool at all.
 
-  One tool is not from the map: `report`, present when the agent is doing a run of a job that
-  asks for a result. It takes that job's columns and touches nothing on the site.
+  Two tools are not from the map, and neither touches the site. `report` is present when the
+  agent is doing a run of a job that asks for a result, and takes that job's columns.
+  `request_action` is present during any run: the agent says what it needed that no action does,
+  and that goes to whoever writes the map. Asking makes nothing available.
 
   The list used to follow the page state. Claude Code picked the change up a step late, and in the
   container most runs failed for it (docs/spikes/stack3.md).
@@ -52,7 +54,30 @@ defmodule Aperture.MCP do
           )
       end
 
+    frame =
+      if Aperture.Jobs.reporting() do
+        tool(frame, "request_action",
+          description:
+            "Use this when the task needs something that none of your tools does. Say in `need` what you needed to do and on which page. It goes to the people who maintain these tools. It changes nothing on the site and makes nothing new available in this session: afterwards carry on with what you can do, or finish.",
+          input_schema: %{need: {:required, :string}}
+        )
+      else
+        frame
+      end
+
     {:ok, frame}
+  end
+
+  @doc "Every name that can be a tool now. A call to any other name is to nothing."
+  def tool_names do
+    aside =
+      cond do
+        is_nil(Aperture.Jobs.reporting()) -> []
+        Aperture.Jobs.report_columns() == [] -> ["request_action"]
+        true -> ["request_action", "report"]
+      end
+
+    ["look" | Map.keys(SiteMap.get().actions)] ++ aside
   end
 
   # The schema is what the agent is shown. The library would also check each call against it, and
@@ -70,6 +95,13 @@ defmodule Aperture.MCP do
   def handle_tool_call("report", args, frame) do
     case Aperture.Jobs.report(args) do
       :ok -> {:reply, reply(%{reported: true}), frame}
+      {:error, why} -> {:reply, Response.error(Response.tool(), why), frame}
+    end
+  end
+
+  def handle_tool_call("request_action", args, frame) do
+    case Aperture.Jobs.ask(args) do
+      :ok -> {:reply, reply(%{passed_on: true}), frame}
       {:error, why} -> {:reply, Response.error(Response.tool(), why), frame}
     end
   end

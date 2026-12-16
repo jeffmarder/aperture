@@ -14,6 +14,7 @@ defmodule Aperture.Integration.RunsTest do
 
   setup do
     start("test/support/fixture_shop.yaml")
+    Aperture.Repo.delete_all(Jobs.Request)
     Aperture.Repo.delete_all(Jobs.Run)
     Aperture.Repo.delete_all(Jobs.Job)
     Store.reset()
@@ -335,6 +336,103 @@ defmodule Aperture.Integration.RunsTest do
     assert {200, runs} = web_get(operator, "/runs")
     assert runs =~ "tickets.csv"
     assert runs =~ "(batch ##{batch.id})"
+  end
+
+  test "what the agent needs and the map lacks goes to an author as a request", %{job: job} do
+    test = self()
+
+    agent_script(fn c, _prompt ->
+      send(test, {:tools, tools(c)})
+      {:ok, %{"state" => "form"}} = call(c, "new_ticket")
+
+      # A name that is no tool: the library answers, and the broker records the attempt.
+      {:error, unknown} = call(c, "attach_file", %{path: "/etc/passwd"})
+      {:error, empty} = call(c, "request_action", %{need: " "})
+      {:error, extra} = call(c, "request_action", %{need: "x", also: "y"})
+
+      {:ok, %{"passed_on" => true}} =
+        call(c, "request_action", %{need: "Attach a file to the ticket, on the new ticket form."})
+
+      # Asking made nothing available, and the map's own actions still work.
+      {:error, _} = call(c, "attach_file", %{})
+
+      {:ok, %{"state" => "ticket"}} =
+        call(c, "create_ticket", %{subject: "S", details: "D", priority: "Low"})
+
+      for n <- 2..5, do: {:ok, _} = call(c, "request_action", %{need: "Another thing, #{n}."})
+      {:error, many} = call(c, "request_action", %{need: "A sixth."})
+      send(test, {:refusals, unknown, empty, extra, many})
+      "I filed the ticket but could not attach the file."
+    end)
+
+    operator = sign_in(~w(operator))
+    author = sign_in(~w(author))
+    assert {302, _} = web_post(operator, "/jobs/#{job.id}/start", %{"values[subject]" => "S"})
+    [run] = Jobs.runs()
+    run = await_run(run.id, ["done", "failed", "needs action"])
+
+    assert_received {:tools, tools}
+    assert "request_action" in tools
+    refute "report" in tools
+    assert_received {:refusals, unknown, empty, extra, many}
+    assert unknown =~ "attach_file"
+    assert empty =~ "need is missing"
+    assert extra == "Give need and nothing else."
+    assert many =~ "already asked 5 times"
+
+    # It finished, and what it could do is done; the outcome has its own name.
+    assert run.status == "needs action"
+    assert run.result == "I filed the ticket but could not attach the file."
+    assert [%{subject: "S"}] = Store.get().tickets
+
+    assert [first | _] = asked = Jobs.asked(run)
+    assert length(asked) == 5
+
+    assert %{
+             need: "Attach a file to the ticket, on the new ticket form.",
+             state: "form",
+             map: "fixture_desk.yaml",
+             status: "open"
+           } = first
+
+    assert first.url =~ "127.0.0.1:4749"
+
+    assert {200, page} = web_get(operator, "/runs/#{run.id}")
+    assert page =~ "needs action"
+    assert page =~ "The agent needed something the map does not have"
+    assert page =~ "Attach a file to the ticket"
+    assert page =~ "passed to an author as a request"
+    assert page =~ "refused: there is no action called attach_file"
+    assert page =~ "refused: need is missing"
+
+    # Anyone signed in can read the requests; an author closes them.
+    assert {200, list} = web_get(operator, "/requests")
+    assert list =~ "Attach a file to the ticket"
+    refute list =~ "The map has it now"
+    assert {403, _} = web_post(operator, "/requests/#{first.id}", %{status: "done"})
+    assert {200, for_author} = web_get(author, "/requests")
+    assert for_author =~ "The map has it now"
+    assert {400, _} = web_post(author, "/requests/#{first.id}", %{status: "whatever"})
+    assert {302, _} = web_post(author, "/requests/#{first.id}", %{status: "done"})
+    assert %{status: "done", closed_by: by} = Jobs.request(first.id)
+    assert by == author.email
+    assert {404, _} = web_post(author, "/requests/#{first.id}", %{status: "dismissed"})
+    assert {200, open} = web_get(author, "/requests")
+    refute open =~ "Attach a file to the ticket"
+    assert {200, all} = web_get(author, "/requests?all")
+    assert all =~ "done by #{author.email}"
+
+    # Outside a run there is nobody to pass a request on from, and the tool is not listed.
+    c = connect()
+    refute "request_action" in tools(c)
+    assert {:error, _} = call(c, "request_action", %{need: "x"})
+
+    assert %{
+             "action" => "request_action",
+             "refused" => "there is no action called request_action"
+           } = last_audit()
+
+    assert length(Jobs.asked(run)) == 5
   end
 
   test "a run stopped just as the runner picks it up does not start its agent", %{job: job} do

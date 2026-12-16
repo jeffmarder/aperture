@@ -163,6 +163,7 @@ defmodule ApertureWeb.ControlRoomLive do
   defp outcome(%{"dismiss" => _} = e), do: e["error"]
   defp outcome(%{"refused" => why}), do: "refused: #{why}"
   defp outcome(%{"report" => true}), do: "kept as the run's result"
+  defp outcome(%{"request" => true}), do: "passed to an author as a request"
   defp outcome(%{"decision" => "refuse"} = e), do: "refused by #{e["by"]}"
   defp outcome(%{"decision" => "approve", "ok" => true} = e), do: "approved by #{e["by"]}, done"
   defp outcome(%{"held" => _} = e) when not is_map_key(e, "ok"), do: "held for a person"

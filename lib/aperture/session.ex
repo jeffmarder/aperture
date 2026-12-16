@@ -40,9 +40,13 @@ defmodule Aperture.Session do
     :ok
   end
 
-  @doc "Writes the agent's report of a job's result to the audit log: the values, and why they were refused if they were."
-  def reported(values, problem),
-    do: GenServer.call(__MODULE__, {:reported, values, problem}, 60_000)
+  @doc """
+  Writes to the audit log a call that is not an action on the site: the agent's report of a
+  result, its request for an action the map lacks, or (`:unknown`) a call to a name that is no
+  tool at all. `problem` is why it was refused, if it was. Returns the page's state and address.
+  """
+  def noted(name, values, problem),
+    do: GenServer.call(__MODULE__, {:noted, name, values, problem}, 60_000)
 
   @doc "The run's id, the page's state and address, and where its frames are (nil without a screencast)."
   def info, do: GenServer.call(__MODULE__, :info, 60_000)
@@ -108,13 +112,18 @@ defmodule Aperture.Session do
   def handle_call(:page_state, _from, s), do: {:reply, s.page_state, s}
 
   # Not an action on the site: nothing is sent to the driver.
-  def handle_call({:reported, values, problem}, _from, s) do
+  def handle_call({:noted, name, values, problem}, _from, s) do
+    entry = %{action: name, args: stringify(values), from: s.page_state}
+
     audit(
-      %{action: "report", args: stringify(values), from: s.page_state, report: true}
-      |> put_if(problem, :refused, problem)
+      case {name, problem} do
+        {_, :unknown} -> Map.put(entry, :refused, "there is no action called #{name}")
+        {"report", _} -> entry |> Map.put(:report, true) |> put_if(problem, :refused, problem)
+        _ -> entry |> Map.put(:request, true) |> put_if(problem, :refused, problem)
+      end
     )
 
-    {:reply, :ok, s}
+    {:reply, %{state: s.page_state, url: Process.get(:url)}, s}
   end
 
   def handle_call(:info, _from, s) do

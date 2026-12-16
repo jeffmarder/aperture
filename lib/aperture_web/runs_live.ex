@@ -221,6 +221,16 @@ defmodule ApertureWeb.RunsLive do
         The agent reported no result.
       </p>
     </div>
+    <div :if={(asked = Jobs.asked(@run)) != []} class="held">
+      <h2>The agent needed something the map does not have</h2>
+      <ul>
+        <li :for={request <- asked}>
+          On <code>{request.state}</code>: {request.need}
+          <span :if={request.status != "open"}>({request.status} by {request.closed_by})</span>
+        </li>
+      </ul>
+      <p>This is on the <a href="/requests">Requests</a> page for an author.</p>
+    </div>
     <p :if={@run.status not in ~w(queued running)}>
       <a href={"/runs/#{@run.id}/result.csv"}>Download this run as CSV</a>
     </p>

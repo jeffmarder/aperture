@@ -92,6 +92,29 @@ defmodule ApertureWeb.JobsController do
     end
   end
 
+  @doc "What agents needed that no map has: open requests, or with ?all every one."
+  def requests(conn, params) do
+    all = Map.has_key?(params, "all")
+
+    render(conn, :requests,
+      requests: Jobs.requests(if(all, do: :all, else: :open)),
+      all: all,
+      author: People.role?(conn.assigns.current_user, "author")
+    )
+  end
+
+  @doc "An author closes a request."
+  def close_request(conn, %{"id" => id, "status" => status}) when status in ~w(done dismissed) do
+    with {id, ""} <- Integer.parse(id), %{status: "open"} = request <- Jobs.request(id) do
+      Jobs.close(request, status, conn.assigns.current_user)
+      redirect(conn, to: "/requests")
+    else
+      _ -> not_found(conn)
+    end
+  end
+
+  def close_request(conn, _), do: conn |> put_status(400) |> text("bad request")
+
   @doc "A run as a CSV file, for anyone signed in."
   def result(conn, %{"id" => id}) do
     with {id, ""} <- Integer.parse(id), %{} = run <- Jobs.run(id) do
@@ -166,6 +189,51 @@ defmodule ApertureWeb.JobsHTML do
       </form>
     </div>
     <p :if={@author}><a href="/jobs/new">Define a job</a></p>
+    """
+  end
+
+  def requests(assigns) do
+    ~H"""
+    <h1>Requests</h1>
+    <p>
+      During a run, an agent said the task needed something that no action in the map does. That
+      is not a fault: the agent can do only what the map names. An author adds the action to the
+      map, or decides that it should not exist.
+    </p>
+    <p :if={@requests == []}>{if @all, do: "There have been none.", else: "None are open."}</p>
+    <table :if={@requests != []}>
+      <tr>
+        <th>When</th><th>Map</th><th>On the page</th><th>What the agent needed</th><th>Run</th>
+        <th>Status</th>
+      </tr>
+      <tr :for={request <- @requests}>
+        <td>{request.inserted_at}</td>
+        <td><code>{request.map}</code></td>
+        <td><code>{request.state}</code><br />{request.url}</td>
+        <td>{request.need}</td>
+        <td>
+          <a :if={request.run_id} href={"/runs/#{request.run_id}"}>#{request.run_id}</a>
+          {request.job_name}
+        </td>
+        <td>
+          <span :if={request.status != "open"}>{request.status} by {request.closed_by}</span>
+          <form
+            :if={request.status == "open" and @author}
+            method="post"
+            action={"/requests/#{request.id}"}
+          >
+            <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+            <button name="status" value="done">The map has it now</button>
+            <button name="status" value="dismissed">It should not exist</button>
+          </form>
+          <span :if={request.status == "open" and !@author}>open</span>
+        </td>
+      </tr>
+    </table>
+    <p>
+      <a :if={!@all} href="/requests?all">Show closed requests too</a>
+      <a :if={@all} href="/requests">Show only open requests</a>
+    </p>
     """
   end
 

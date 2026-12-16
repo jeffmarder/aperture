@@ -29,6 +29,17 @@ defmodule Aperture.Integration.ShopTest do
     assert {:error, "name must be a non-empty string"} = call(c, "open_item", %{name: 7})
     assert %{"action" => "open_item", "args" => %{"name" => 7}, "refused" => _} = last_audit()
 
+    # A name that is no tool at all is answered by the library, and recorded here all the same.
+    assert {:error, _} = call(c, "place_order", %{confirm: "yes"})
+
+    assert %{
+             "action" => "place_order",
+             "args" => %{"confirm" => "yes"},
+             "from" => "catalog",
+             "refused" => "there is no action called place_order"
+           } =
+             last_audit()
+
     assert {:ok, %{"state" => "catalog"}} = call(c, "look")
   end
 

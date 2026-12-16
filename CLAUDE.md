@@ -21,7 +21,7 @@ come from: [`docs/lineage.md`](docs/lineage.md).
   at a time (`Runner`): the session restarts on the job's map and the agent is started.
 - **The pages** (`lib/aperture_web/`, Phoenix and LiveView, on :4750): sign-in, the control room
   (the browser live, the run's audit entries, the held action for an approver to decide), jobs
-  (authors define them, operators start them), runs, and the people page for admins. They depend on the broker; the broker never depends on them. No build
+  (authors define them, operators start them), runs, requests (what agents needed that no map has, for authors), and the people page for admins. They depend on the broker; the broker never depends on them. No build
   step: the pages load Phoenix's own shipped scripts.
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
   resolved command at a time, signs in when told to, and mirrors the page as frames under
@@ -65,8 +65,10 @@ Don't leave `mix run --no-halt` running: stop what you start.
 - **The broker decides, the driver acts.** No policy in the driver. The agent never holds a browser
   handle, a credential or a session cookie.
 - **The map is the whole surface.** Every action in it is a tool on every page; the broker refuses
-  one the current page does not expose. The one tool outside the map is `report`: during a run of
-  a job that asks for a result it takes that job's columns, and it reaches nothing on the site. The map format never gains an escape hatch (a selector, a
+  one the current page does not expose. Two tools are outside the map and reach nothing on the site,
+  both only during a run: `report` takes the columns of a job that asks for a result, and
+  `request_action` takes the agent's word for what it needed that no action does, which goes to
+  an author. The map format never gains an escape hatch (a selector, a
   script, a free URL). A map that does not validate stops the broker.
 - **Fail closed.** A page that matches no known state exposes nothing. An action whose element is
   missing or ambiguous is refused, never guessed.

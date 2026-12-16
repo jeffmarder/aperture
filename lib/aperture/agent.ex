@@ -315,6 +315,7 @@ defmodule Aperture.AgentEndpoint do
   use Plug.Router
 
   plug(:auth)
+  plug(Aperture.Unmapped)
   plug(:match)
   plug(:dispatch)
 

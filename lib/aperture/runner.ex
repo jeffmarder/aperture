@@ -103,6 +103,9 @@ defmodule Aperture.Runner do
       prompt =
         "You operate #{map.app} through the aperture tools, which are your only tools.\n\n" <>
           run.prompt <>
+          "\n\nIf the task needs something that none of your tools does, do not look for a way " <>
+          "round it: call request_action and say what you needed and on which page. " <>
+          "Then carry on with what you can do." <>
           report_request(Jobs.columns(run)) <>
           "\n\nFinish with a short account of what you did, and of anything you could not do."
 
@@ -114,6 +117,8 @@ defmodule Aperture.Runner do
       wait_for_decision()
 
       {status, result} = Jobs.outcome(exit, out)
+      # It finished, and said the map lacks something: a named outcome, for an author to act on.
+      status = if status == "done" and Jobs.asked(run) != [], do: "needs action", else: status
       # A person may have stopped it meanwhile; that stands.
       if Jobs.run(run.id).status == "running",
         do: Jobs.mark(run, status: status, result: result, finished_at: Jobs.now())

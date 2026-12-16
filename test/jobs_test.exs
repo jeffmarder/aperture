@@ -14,6 +14,7 @@ defmodule Aperture.JobsTest do
   setup do
     Aperture.TestSupport.ensure_repo()
     Aperture.TestSupport.runner_off()
+    Aperture.Repo.delete_all(Aperture.Jobs.Request)
     Aperture.Repo.delete_all(Run)
     Aperture.Repo.delete_all(Aperture.Jobs.Batch)
     Aperture.Repo.delete_all(Job)

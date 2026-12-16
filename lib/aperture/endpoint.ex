@@ -5,6 +5,7 @@ defmodule Aperture.Endpoint do
   """
   use Plug.Router
 
+  plug(Aperture.Unmapped)
   plug(:match)
   plug(:dispatch)
 
