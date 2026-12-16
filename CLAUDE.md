@@ -100,6 +100,9 @@ Don't leave `mix run --no-halt` running: stop what you start.
 
 ## Docs
 
-[`docs/design.md`](docs/design.md) is the design and its status. [`docs/spikes/stack3.md`](docs/spikes/stack3.md)
+[`docs/design.md`](docs/design.md) is the design and its status. [`docs/guide.md`](docs/guide.md)
+is how each person uses Aperture and [`docs/maps.md`](docs/maps.md) is the map format: keep both
+in step with the code, and put nothing in them that was not run or read in the source. The README
+stays at the level of the concept. [`docs/spikes/stack3.md`](docs/spikes/stack3.md)
 records the spike this code grew from, with its failures. Session notes are in
 `docs/private/` (gitignored): read `docs/private/handoff.md` first.
