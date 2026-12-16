@@ -35,6 +35,7 @@ defmodule ApertureWeb.Layouts do
             <a href="/runs">Runs</a>
             <a href="/requests">Requests</a>
             <a href="/">Control room</a>
+            <a :if={Aperture.People.role?(person, "admin")} href="/credentials">Credentials</a>
             <a :if={Aperture.People.role?(person, "admin")} href="/people">People</a>
             <a href="/password">Password</a>
             <form method="post" action="/sign-out">

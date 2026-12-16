@@ -24,9 +24,12 @@ defmodule ApertureWeb.JobsController do
         form(
           conn,
           job,
-          Map.new(Map.take(job, [:name, :map, :instructions, :fields, :results]), fn {k, v} ->
-            {to_string(k), v}
-          end)
+          Map.new(
+            Map.take(job, [:name, :map, :instructions, :fields, :results, :credential]),
+            fn {k, v} ->
+              {to_string(k), v}
+            end
+          )
         )
     end
   end
@@ -145,7 +148,13 @@ defmodule ApertureWeb.JobsController do
   end
 
   defp form(conn, job, values),
-    do: render(conn, :form, job: job, values: values, maps: Jobs.maps())
+    do:
+      render(conn, :form,
+        job: job,
+        values: values,
+        maps: Jobs.maps(),
+        credentials: Aperture.Credentials.list()
+      )
 
   defp not_found(conn), do: conn |> put_status(404) |> text("not found")
 end
@@ -164,6 +173,7 @@ defmodule ApertureWeb.JobsHTML do
       <p>On <code>{job.map}</code>. <a :if={@author} href={"/jobs/#{job.id}/edit"}>Change</a></p>
       <pre>{job.instructions}</pre>
       <p :if={Jobs.results(job) != []}>Reports: {Enum.join(Jobs.results(job), ", ")}</p>
+      <p :if={job.credential}>Signs in with the credential <code>{job.credential}</code>.</p>
       <form :if={@operator} method="post" action={"/jobs/#{job.id}/start"}>
         <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
         <label :for={field <- Jobs.fields(job)}>
@@ -271,6 +281,20 @@ defmodule ApertureWeb.JobsHTML do
       <label>
         Columns of the result the agent reports, if the job has one (names, separated by commas)
         <input type="text" name="results" value={@values["results"]} />
+      </label>
+      <label>
+        Credential to sign in with, where the map has a login. An admin stores these; only the
+        name and the site are shown here.
+        <select name="credential">
+          <option value="">None (the broker's own, if it has one)</option>
+          <option
+            :for={credential <- @credentials}
+            value={credential.name}
+            selected={credential.name == @values["credential"]}
+          >
+            {credential.name} ({credential.origin})
+          </option>
+        </select>
       </label>
       <button>Save</button>
     </form>

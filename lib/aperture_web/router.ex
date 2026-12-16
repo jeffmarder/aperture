@@ -98,6 +98,14 @@ defmodule ApertureWeb.Router do
     post "/:id/reset", PeopleController, :reset
   end
 
+  scope "/credentials", ApertureWeb do
+    pipe_through [:browser, :signed_in, :admin]
+    get "/", CredentialsController, :index
+    post "/", CredentialsController, :create
+    post "/:id", CredentialsController, :update
+    post "/:id/delete", CredentialsController, :delete
+  end
+
   # These pages show a site's content and people's names: no cache keeps them, no other site learns the address.
   defp private_pages(conn, _),
     do:

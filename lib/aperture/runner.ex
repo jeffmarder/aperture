@@ -94,12 +94,13 @@ defmodule Aperture.Runner do
 
   defp perform(run, container) do
     with {:ok, path} <- Jobs.map_path(run.map),
-         {:ok, map} <- Aperture.MapFile.load(path) do
-      :ok = Session.switch(map)
-
-      run =
-        Jobs.mark(run, status: "running", started_at: Jobs.now(), session_run: Session.info().run)
-
+         {:ok, map} <- Aperture.MapFile.load(path),
+         :ok <- Aperture.Credentials.check(run.credential, map),
+         :ok = Session.switch(map, run.credential),
+         info = Session.info(),
+         run = Jobs.mark(run, status: "running", started_at: Jobs.now(), session_run: info.run),
+         # No agent is started on a site the broker could not sign in to.
+         :ok <- if(info.login_error, do: {:error, sentence(info.login_error)}, else: :ok) do
       prompt =
         "You operate #{map.app} through the aperture tools, which are your only tools.\n\n" <>
           run.prompt <>
@@ -128,6 +129,8 @@ defmodule Aperture.Runner do
         Jobs.mark(run, status: "failed", result: why, finished_at: Jobs.now())
     end
   end
+
+  defp sentence(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest <> "."
 
   defp report_request([]), do: ""
 

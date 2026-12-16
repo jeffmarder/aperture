@@ -138,11 +138,11 @@ from Daedalus; the broker starts the containers. The user signs in with their ow
 the agent's place.
 
 **Login and session custody (built for passwords; a person's sign-in decided, not built).** A map
-can name a login page. The broker takes a username and password from its own environment and gives
-them to the driver, which signs in in a browser context of its own: one step or several, the fields
+can name a login page. The broker takes a username and password from its credential store (below),
+or from its own environment where the job names none, and gives them to the driver, which signs in in a browser context of its own: one step or several, the fields
 found by heuristics copied from Prism's login broker. The session's context then starts from the
 cookies and storage that result. The agent never sees the login form or the credential, and the
-audit log records only whether signing in worked.
+audit log records only whether signing in worked, and the name of the stored credential.
 
 - The driver's test of success is that no password field is left. On the fixture that passed for a
   wrong password, because a failed login goes back to the email step. So the broker also requires
@@ -151,8 +151,40 @@ audit log records only whether signing in worked.
   being typed.
 - Not built: a person signing in themselves and clearing MFA or a CAPTCHA, which is still the
   intent for sites that need it; signing in again when a session expires mid-run (the page is then
-  an unknown state and exposes nothing); a credential store (the environment is the only source);
-  the language-model fallback Prism had for login forms the heuristics cannot read.
+  an unknown state and exposes nothing); one-time codes; keeping a session from one run to the next;
+  the language-model fallback Prism had for login forms the heuristics cannot read. If the
+  heuristics fail on a real site, the intent is that the map names the fields, not that a model
+  guesses them.
+
+**The credential store (built).** An admin stores a credential under a name: the site's origin, a
+username and a password. A job names the credential its runs sign in with. The map still says only
+where the login page is, so one map serves several accounts and a map names nobody's secret.
+
+- The password is encrypted with AES-256-GCM (Erlang's `crypto`, no added dependency) under a key
+  from the broker's environment, `APERTURE_MASTER_KEY`. The broker never writes the key to disk.
+  Without it nothing is stored and nothing is read. `mix aperture.key` prints a new one.
+- A credential belongs to one origin. The broker refuses it on a map with another, when the job
+  is saved and again when the run starts. Without this, someone who writes maps could point one
+  at a site of their own and collect the password.
+- The name and the origin are sealed in with the password (as the cipher's associated data). A
+  row edited in the database to another name or origin does not decrypt.
+- The password is decrypted when the session signs in and passed to the driver. The session's
+  state holds the credential's name and never the credential, because a crash prints that state.
+- The page is for admins. A password goes in and is not shown again there or anywhere; changing
+  one means replacing it. Each addition, replacement and deletion is kept with who did it. An
+  author choosing a credential for a job sees its name and its site, not the username.
+- A credential that a job names is not deleted and not moved to another site.
+- A run whose sign-in fails ends as failed before any agent is started, with the reason. A named
+  credential that cannot be used is never made up for from the environment.
+- The username is stored as it is, and shown to admins.
+- The environment's credential (`APERTURE_LOGIN_USERNAME`, `APERTURE_LOGIN_PASSWORD`) remains for
+  the demos and the tests. It is tied to no origin.
+- The tests cover: no key and a wrong key; the origin check; a row changed in the database; the
+  page's roles; and, with a real browser, a run that starts signed in with a stored credential,
+  one with a wrong password, and one whose credential has gone.
+- Not built: changing the key (every password would have to be encrypted again); more than a
+  username and a password; who may use which credential (any author may name any credential for
+  its own site). Not run: a stored credential with Claude Code in the container, or on a real site.
 
 **Audit (partly built).** An append-only log written by the broker: every performed, refused and
 held action, every decision, dismissal and sign-in, each with the run's id and the page's address.

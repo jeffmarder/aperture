@@ -30,10 +30,12 @@ defmodule Aperture.Session do
   @doc """
   Starts the browser session again on another map, already loaded and checked. Returns when the
   new session has opened its start page (and signed in, where the map has a login). Anything the
-  old session held is lost.
+  old session held is lost. `credential` names the stored credential to sign in with; without
+  one the session uses the broker's environment, if that has one.
   """
-  def switch(map) do
+  def switch(map, credential \\ nil) do
     SiteMap.put(map)
+    Application.put_env(:aperture, :session_credential, credential)
     :ok = Supervisor.terminate_child(Aperture.Supervisor, __MODULE__)
     {:ok, _} = Supervisor.restart_child(Aperture.Supervisor, __MODULE__)
     _ = page_state()
@@ -96,7 +98,9 @@ defmodule Aperture.Session do
       held: nil,
       last: nil,
       stuck: MapSet.new(),
-      login_error: nil
+      login_error: nil,
+      # The name of a stored credential, or nil. Never the credential: a crash prints this.
+      credential: Application.get_env(:aperture, :session_credential)
     }
 
     {:ok, s, {:continue, :boot}}
@@ -131,7 +135,8 @@ defmodule Aperture.Session do
       run: Process.get(:run),
       state: s.page_state,
       url: Process.get(:url),
-      frames: Process.get(:frames)
+      frames: Process.get(:frames),
+      login_error: s.login_error
     }
 
     {:reply, info, s}
@@ -378,7 +383,7 @@ defmodule Aperture.Session do
 
   defp sign_in(s) do
     {s, result} =
-      case Aperture.Credentials.fetch() do
+      case Aperture.Credentials.fetch(s.credential, s.map) do
         {:ok, c} ->
           driver(s, %{
             op: "login",
@@ -389,15 +394,21 @@ defmodule Aperture.Session do
 
         :none ->
           {s, {:error, "the map needs a login and the broker has no credential"}}
+
+        {:error, why} ->
+          {s, {:error, why}}
       end
 
     case result do
       {:ok, _} ->
-        audit(%{login: true, ok: true})
+        audit(put_if(%{login: true, ok: true}, s.credential, :credential, s.credential))
         %{s | login_error: nil}
 
       {:error, why} ->
-        audit(%{login: true, ok: false, error: why})
+        audit(
+          put_if(%{login: true, ok: false, error: why}, s.credential, :credential, s.credential)
+        )
+
         %{s | login_error: "the broker could not sign in: #{why}"}
     end
   end

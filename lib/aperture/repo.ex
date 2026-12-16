@@ -1,7 +1,8 @@
 defmodule Aperture.Repo do
   @moduledoc """
-  Where the people who may use Aperture are kept: one SQLite file, `.local/aperture.db` unless
-  APERTURE_DB names another. Nothing about a site, a session or a credential is stored in it.
+  Where Aperture keeps its records: the people who may sign in, jobs and their runs, requests,
+  and sites' credentials with their passwords encrypted. One SQLite file, `.local/aperture.db`
+  unless APERTURE_DB names another.
   """
   use Ecto.Repo, otp_app: :aperture, adapter: Ecto.Adapters.SQLite3
 

@@ -17,11 +17,12 @@ come from: [`docs/lineage.md`](docs/lineage.md).
   `SiteMap`), checks every call, writes the audit log, serves MCP (`MCP`, `Endpoint`), and starts and
   contains the agent (`Agent`), signs in with its own credential (`Credentials`), holds commit
   actions for a person, and keeps the people who may sign in and their roles (`People`, `Repo`,
-  one SQLite file under `.local/`). It keeps jobs and their runs (`Jobs`) and does the runs one
+  one SQLite file under `.local/`). Sites' credentials are stored there encrypted (`Credentials`),
+  under a key from the environment (`APERTURE_MASTER_KEY`). It keeps jobs and their runs (`Jobs`) and does the runs one
   at a time (`Runner`): the session restarts on the job's map and the agent is started.
 - **The pages** (`lib/aperture_web/`, Phoenix and LiveView, on :4750): sign-in, the control room
   (the browser live, the run's audit entries, the held action for an approver to decide), jobs
-  (authors define them, operators start them), runs, requests (what agents needed that no map has, for authors), and the people page for admins. They depend on the broker; the broker never depends on them. No build
+  (authors define them, operators start them), runs, requests (what agents needed that no map has, for authors), and for admins the people page and the credentials page. They depend on the broker; the broker never depends on them. No build
   step: the pages load Phoenix's own shipped scripts.
 - **The driver** (`priv/driver/`, Node, Playwright): a child process of the broker that performs one
   resolved command at a time, signs in when told to, and mirrors the page as frames under
@@ -51,6 +52,7 @@ mix aperture.recon URL   # for a map's author: a page's roles and names
 mix aperture.record URL  # for a map's author: a browser that notes what you do and writes a draft map
 mix aperture.replay      # a playable file from the newest run's frames
 mix aperture.user EMAIL admin,approver   # add someone who may sign in (the first admin); prints a password once
+mix aperture.key         # a new APERTURE_MASTER_KEY, for storing sites' credentials
 (cd priv/driver && node fields.test.mjs)   # the login-field heuristics
 (cd priv/driver && node record.test.mjs)   # the recorder's note-taking, in a headless browser
 MIX_ENV=prod mix compile --warnings-as-errors   # catches lib/ depending on test/support
@@ -75,7 +77,8 @@ Don't leave `mix run --no-halt` running: stop what you start.
 - **Fail closed.** A page that matches no known state exposes nothing. An action whose element is
   missing or ambiguous is refused, never guessed.
 - **The credential stays with the broker.** It goes to the driver for the sign-in and nowhere else:
-  not into a map, a log, the audit log, an error message or anything the agent is shown.
+  not into a map, a log, the audit log, an error message, a process's state or anything the agent
+  is shown. A stored password is encrypted, never shown back, and used only on its own origin.
 - **Every attempt is recorded**, refused ones included, by the broker and not by the agent.
 - **A decision has a name on it.** Only a signed-in approver decides a held action. A password is
   never logged, stored in the clear or shown a second time; database queries are not logged.

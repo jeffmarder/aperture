@@ -12,6 +12,8 @@ defmodule Aperture.Jobs.Job do
     field :fields, :string, default: ""
     # The columns of the result the agent reports, separated by commas. Aperture.Jobs.results/1.
     field :results, :string, default: ""
+    # The name of the stored credential its runs sign in with, where its map has a login.
+    field :credential, :string
     field :created_by, :string
     timestamps(type: :utc_datetime)
   end
@@ -26,6 +28,8 @@ defmodule Aperture.Jobs.Run do
     field :job_name, :string
     field :map, :string
     field :prompt, :string
+    # The job's credential when this run was started: a name, never the credential.
+    field :credential, :string
     # The values the operator gave, as JSON.
     field :values, :string, default: "{}"
     field :started_by, :string

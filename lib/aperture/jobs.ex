@@ -40,7 +40,8 @@ defmodule Aperture.Jobs do
 
   @doc """
   Adds a job, or changes one. `attrs` has name, map, instructions, fields and results (names
-  separated by commas or spaces). The results are the columns of what the agent reports.
+  separated by commas or spaces). The results are the columns of what the agent reports. It may
+  have `credential`: the name of the stored credential its runs sign in with.
   """
   def save(job, attrs, %{email: by}) do
     name = attrs |> Map.get("name", "") |> String.trim()
@@ -52,6 +53,12 @@ defmodule Aperture.Jobs do
 
     used = @placeholder |> Regex.scan(instructions) |> Enum.map(&List.last/1) |> Enum.uniq()
     map = Map.get(attrs, "map", "")
+
+    credential =
+      case attrs |> Map.get("credential", "") |> to_string() |> String.trim() do
+        "" -> nil
+        name -> name
+      end
 
     problem =
       cond do
@@ -85,6 +92,9 @@ defmodule Aperture.Jobs do
         both = Enum.find(results, &(&1 in fields)) ->
           "#{both} is both a field and a result column: give them different names."
 
+        why = credential && credential_problem(credential, map) ->
+          why
+
         true ->
           nil
       end
@@ -98,7 +108,8 @@ defmodule Aperture.Jobs do
         map: map,
         instructions: instructions,
         fields: Enum.join(fields, ","),
-        results: Enum.join(results, ",")
+        results: Enum.join(results, ","),
+        credential: credential
       )
       |> Ecto.Changeset.unique_constraint(:name)
       |> Repo.insert_or_update()
@@ -106,6 +117,18 @@ defmodule Aperture.Jobs do
         {:ok, job} -> {:ok, job}
         {:error, _} -> {:error, "There is already a job called #{name}."}
       end
+    end
+  end
+
+  # A job may name only a credential for its own map's site.
+  defp credential_problem(name, map_file) do
+    with {:ok, path} <- map_path(map_file),
+         {:ok, map} <- Aperture.MapFile.load(path),
+         :ok <- Aperture.Credentials.check(name, map) do
+      nil
+    else
+      {:error, why} when is_binary(why) -> why
+      _ -> "Choose one of the maps."
     end
   end
 
@@ -139,6 +162,7 @@ defmodule Aperture.Jobs do
           job_id: job.id,
           job_name: job.name,
           map: job.map,
+          credential: job.credential,
           prompt: prompt,
           values: Jason.encode!(Map.take(values, fields(job))),
           started_by: by,
@@ -203,6 +227,7 @@ defmodule Aperture.Jobs do
             job_id: job.id,
             job_name: job.name,
             map: job.map,
+            credential: job.credential,
             prompt: prompt,
             values: Jason.encode!(values),
             started_by: by,

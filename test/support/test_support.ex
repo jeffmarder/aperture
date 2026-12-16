@@ -26,6 +26,7 @@ defmodule Aperture.TestSupport do
     _ = Supervisor.restart_child(Aperture.Supervisor, Aperture.Runner)
 
     SiteMap.put(MapFile.load!(map_path))
+    Application.delete_env(:aperture, :session_credential)
     # Not GenServer.stop: a child that exits is counted against the supervisor's restart limit.
     :ok = Supervisor.terminate_child(Aperture.Supervisor, Session)
     {:ok, _} = Supervisor.restart_child(Aperture.Supervisor, Session)

@@ -239,6 +239,79 @@ defmodule ApertureWeb.WebTest do
     assert response(post(author, "/requests/999999", %{status: "done"}), 404)
   end
 
+  test "only an admin stores credentials; a password goes in and is never shown; an author sees names" do
+    Aperture.Repo.delete_all(Aperture.Jobs.Run)
+    Aperture.Repo.delete_all(Aperture.Jobs.Job)
+    Aperture.Repo.delete_all(Aperture.Credentials.Credential)
+    Aperture.Repo.delete_all(Aperture.Credentials.Change)
+    on_exit(fn -> Application.delete_env(:aperture, :master_key) end)
+    {admin, admin_person, _} = signed_in(~w(admin))
+    {author, _, _} = signed_in(~w(author operator approver))
+
+    form = %{
+      name: "members",
+      origin: "http://127.0.0.1:4752",
+      username: "ada@example.com",
+      password: "a password nobody sees"
+    }
+
+    assert response(get(author, "/credentials"), 403) =~ "Only an admin can do that."
+    assert response(post(author, "/credentials", form), 403)
+    assert redirected_to(get(build_conn(), "/credentials")) == "/sign-in"
+    refute html_response(get(author, "/jobs"), 200) =~ ~s(href="/credentials")
+
+    # With no key the page says so, offers no form, and a post stores nothing.
+    Application.delete_env(:aperture, :master_key)
+    page = html_response(get(admin, "/credentials"), 200)
+    assert page =~ "The broker has no key"
+    refute page =~ ~s(name="password")
+    refused = post(admin, "/credentials", form)
+    assert Phoenix.Flash.get(refused.assigns.flash, :error) =~ "APERTURE_MASTER_KEY"
+    assert Aperture.Credentials.list() == []
+
+    Application.put_env(:aperture, :master_key, Aperture.Credentials.new_key())
+    stored = post(admin, "/credentials", form)
+    assert redirected_to(stored) == "/credentials"
+    refute stored.resp_body =~ form.password
+    page = html_response(get(admin, "/credentials"), 200)
+    assert page =~ "members"
+    assert page =~ "ada@example.com"
+    assert page =~ "added by #{admin_person.email}"
+    refute page =~ form.password
+    [credential] = Aperture.Credentials.list()
+
+    # The author chooses it by name for a job on that site; the form shows no username.
+    choose = html_response(get(author, "/jobs/new"), 200)
+    assert choose =~ "members (http://127.0.0.1:4752)"
+    refute choose =~ "ada@example.com"
+
+    job = %{
+      name: "Read invoices",
+      map: "fixture_members.yaml",
+      instructions: "Say which invoices there are.",
+      credential: "members"
+    }
+
+    wrong = post(author, "/jobs", %{job | map: "fixture_desk.yaml"})
+    assert html_response(wrong, 200) =~ "has no login"
+    assert redirected_to(post(author, "/jobs", job)) == "/jobs"
+    jobs = html_response(get(author, "/jobs"), 200)
+    assert jobs =~ "Signs in with the credential"
+    refute jobs =~ "ada@example.com"
+
+    in_use = post(admin, "/credentials/#{credential.id}/delete")
+    assert Phoenix.Flash.get(in_use.assigns.flash, :error) =~ "used by: Read invoices"
+
+    replaced =
+      post(admin, "/credentials/#{credential.id}", %{form | password: "another nobody sees"})
+
+    assert Phoenix.Flash.get(replaced.assigns.flash, :info) == "members is replaced."
+    page = html_response(get(admin, "/credentials"), 200)
+    assert page =~ "replaced by #{admin_person.email}"
+    refute page =~ "another nobody sees"
+    assert response(post(admin, "/credentials/999999/delete"), 404)
+  end
+
   test "a session ends when its person is turned off or gets a new password" do
     {:ok, _, _} = People.add("ada@example.com", ~w(admin))
     {conn, bo, _} = signed_in(~w(admin operator))
