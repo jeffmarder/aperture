@@ -89,6 +89,7 @@ defmodule ApertureWeb.WebTest do
 
   test "an author defines jobs, an operator starts them, and neither does the other's part" do
     Aperture.Repo.delete_all(Aperture.Jobs.Run)
+    Aperture.Repo.delete_all(Aperture.Jobs.Batch)
     Aperture.Repo.delete_all(Aperture.Jobs.Job)
     {author, _, _} = signed_in(~w(author))
     {operator, op, _} = signed_in(~w(operator))
@@ -157,6 +158,50 @@ defmodule ApertureWeb.WebTest do
     assert response(file, 200) =~ "subject,ticket_number,reported,answer\r\n"
     assert response(file, 200) =~ ",Printer jam,,no,"
     assert response(get(author, "/runs/999999/result.csv"), 404)
+
+    # A list is uploaded by an operator: one run for each row, or a reason and none.
+    assert page =~ ~s(enctype="multipart/form-data")
+    path = Path.join(System.tmp_dir!(), "aperture-web-test-list.csv")
+    on_exit(fn -> File.rm(path) end)
+
+    upload = fn text ->
+      File.write!(path, text)
+      %Plug.Upload{path: path, filename: "customers.csv", content_type: "text/csv"}
+    end
+
+    assert response(
+             post(author, "/jobs/#{saved.id}/batch", %{list: upload.("subject\nA\n")}),
+             403
+           )
+
+    bad = post(operator, "/jobs/#{saved.id}/batch", %{list: upload.("topic\nA\n")})
+    assert Phoenix.Flash.get(bad.assigns.flash, :error) =~ "The header row lacks: subject."
+    none = post(operator, "/jobs/#{saved.id}/batch", %{})
+    assert Phoenix.Flash.get(none.assigns.flash, :error) == "Choose a CSV file to upload."
+
+    good =
+      post(operator, "/jobs/#{saved.id}/batch", %{
+        list: upload.("subject,customer\nJam,Ada\nLeak,Bo\n")
+      })
+
+    [batch] = Aperture.Jobs.batches()
+    assert redirected_to(good) == "/batches/#{batch.id}"
+    shown = html_response(get(author, "/batches/#{batch.id}"), 200)
+    assert shown =~ "customers.csv"
+    assert shown =~ "2 rows: 2 queued."
+    assert shown =~ "Leak"
+    refute shown =~ "Stop the rows"
+
+    assert html_response(get(operator, "/batches/#{batch.id}"), 200) =~
+             "Stop the rows that have not finished"
+
+    assert html_response(get(author, "/runs"), 200) =~ "customers.csv"
+    assert html_response(get(author, "/batches/999999"), 200) =~ "There is no such batch."
+
+    assert response(get(author, "/batches/#{batch.id}/result.csv"), 200) =~
+             "subject,customer,run,status,ticket_number,reported,answer\r\nJam,Ada,"
+
+    assert redirected_to(get(build_conn(), "/batches/#{batch.id}/result.csv")) == "/sign-in"
   end
 
   test "a session ends when its person is turned off or gets a new password" do

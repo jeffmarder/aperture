@@ -57,11 +57,13 @@ defmodule ApertureWeb.Router do
 
     get "/jobs", JobsController, :index
     get "/runs/:id/result.csv", JobsController, :result
+    get "/batches/:id/result.csv", JobsController, :batch_result
 
     live_session :signed_in, on_mount: ApertureWeb.Auth do
       live "/", ControlRoomLive
       live "/runs", RunsLive
       live "/runs/:id", RunsLive
+      live "/batches/:batch", RunsLive
     end
   end
 
@@ -69,6 +71,8 @@ defmodule ApertureWeb.Router do
     pipe_through [:browser, :signed_in, :operator]
     post "/jobs/:id/start", JobsController, :start
     post "/runs/:id/stop", JobsController, :stop
+    post "/jobs/:id/batch", JobsController, :batch
+    post "/batches/:id/stop", JobsController, :batch_stop
   end
 
   scope "/", ApertureWeb do

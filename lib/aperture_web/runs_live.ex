@@ -13,7 +13,11 @@ defmodule ApertureWeb.RunsLive do
         else: Plug.CSRFProtection.get_csrf_token()
 
     if connected?(socket), do: Process.send_after(self(), :look, @every_ms)
-    {:ok, socket |> assign(csrf: csrf, id: params["id"]) |> look()}
+
+    {:ok,
+     socket
+     |> assign(csrf: csrf, id: params["id"], batch_id: params["batch"], batch: nil)
+     |> look()}
   end
 
   @impl true
@@ -22,7 +26,36 @@ defmodule ApertureWeb.RunsLive do
     {:noreply, look(socket)}
   end
 
-  defp look(%{assigns: %{id: nil}} = socket), do: assign(socket, runs: Jobs.runs(), run: nil)
+  defp look(%{assigns: %{batch_id: id}} = socket) when is_binary(id) do
+    batch =
+      case Integer.parse(id) do
+        {n, ""} -> Jobs.batch(n)
+        _ -> nil
+      end
+
+    # The row whose action is waiting for a person, if one is.
+    running = batch && Jobs.running()
+
+    waiting =
+      if running && running.batch_id == batch.id do
+        try do
+          Session.held() && running.id
+        catch
+          :exit, _ -> nil
+        end
+      end
+
+    assign(socket,
+      batch: batch || :none,
+      rows: (batch && Jobs.batch_runs(batch)) || [],
+      waiting: waiting,
+      run: nil,
+      runs: nil
+    )
+  end
+
+  defp look(%{assigns: %{id: nil}} = socket),
+    do: assign(socket, runs: Jobs.runs(), batches: Jobs.batches(), run: nil)
 
   defp look(%{assigns: %{id: id}} = socket) do
     run =
@@ -60,10 +93,68 @@ defmodule ApertureWeb.RunsLive do
   defp session(_), do: %{info: nil, held: nil, map: nil, entries: []}
 
   @impl true
+  def render(%{batch: :none} = assigns), do: ~H"<h1>Batch</h1><p>There is no such batch.</p>"
+
+  def render(%{batch: %{}} = assigns) do
+    ~H"""
+    <h1>Batch #{@batch.id}: {@batch.job_name}</h1>
+    <p>
+      From <code>{@batch.file_name}</code>, started by {@batch.started_by} at {@batch.inserted_at}. {length(
+        @rows
+      )} rows: {tally(@rows)}.
+    </p>
+    <p :if={@waiting} class="held">
+      <a href={"/runs/#{@waiting}"}>Run #{@waiting} is waiting for approval.</a>
+    </p>
+    <form
+      :if={
+        Enum.any?(@rows, &(&1.status in ~w(queued running))) and
+          People.role?(@current_user, "operator")
+      }
+      method="post"
+      action={"/batches/#{@batch.id}/stop"}
+    >
+      <input type="hidden" name="_csrf_token" value={@csrf} />
+      <button>Stop the rows that have not finished</button>
+    </form>
+    <p><a href={"/batches/#{@batch.id}/result.csv"}>Download the list with its results as CSV</a></p>
+    <table>
+      <tr>
+        <th>Row</th><th>Run</th><th>Status</th><th :for={name <- value_names(@rows)}>{name}</th>
+        <th :for={column <- columns(@batch)}>{column}</th><th>Answer</th>
+      </tr>
+      <tr :for={run <- @rows}>
+        <td>{run.row + 2}</td>
+        <td><a href={"/runs/#{run.id}"}>#{run.id}</a></td>
+        <td class={if run.status == "failed", do: "bad"}>{run.status}</td>
+        <td :for={name <- value_names(@rows)}>{Jobs.values(run)[name]}</td>
+        <td :for={column <- columns(@batch)}>{(Jobs.reported(run) || %{})[column]}</td>
+        <td>{String.slice(run.result || "", 0, 120)}</td>
+      </tr>
+    </table>
+    """
+  end
+
   def render(%{run: nil, runs: nil} = assigns), do: ~H"<h1>Run</h1><p>There is no such run.</p>"
 
   def render(%{runs: runs} = assigns) when is_list(runs) do
     ~H"""
+    <div :if={@batches != []}>
+      <h1>Batches</h1>
+      <table>
+        <tr>
+          <th>Batch</th><th>Job</th><th>List</th><th>Started by</th><th>When</th><th>Rows</th>
+        </tr>
+        <tr :for={batch <- @batches}>
+          <td><a href={"/batches/#{batch.id}"}>#{batch.id}</a></td>
+          <td>{batch.job_name}</td>
+          <td>{batch.file_name}</td>
+          <td>{batch.started_by}</td>
+          <td>{batch.inserted_at}</td>
+          <td>{counts(batch)}</td>
+        </tr>
+      </table>
+    </div>
     <h1>Runs</h1>
     <p :if={@runs == []}>
       Nothing has been run yet. Start a job on the <a href="/jobs">Jobs</a> page.
@@ -74,7 +165,10 @@ defmodule ApertureWeb.RunsLive do
       </tr>
       <tr :for={run <- @runs}>
         <td><a href={"/runs/#{run.id}"}>#{run.id}</a></td>
-        <td>{run.job_name}</td>
+        <td>
+          {run.job_name}
+          <a :if={run.batch_id} href={"/batches/#{run.batch_id}"}>(batch #{run.batch_id})</a>
+        </td>
         <td class={if run.status == "failed", do: "bad"}>{run.status}</td>
         <td>{run.started_by}</td>
         <td>{run.inserted_at}</td>
@@ -87,6 +181,9 @@ defmodule ApertureWeb.RunsLive do
   def render(assigns) do
     ~H"""
     <h1>Run #{@run.id}: {@run.job_name}</h1>
+    <p :if={@run.batch_id}>
+      Row {@run.row + 2} of <a href={"/batches/#{@run.batch_id}"}>batch #{@run.batch_id}</a>.
+    </p>
     <p>
       <strong class={if @run.status == "failed", do: "bad"}>{@run.status}</strong>
       · started by {@run.started_by} at {@run.inserted_at} · map <code>{@run.map}</code>
@@ -163,4 +260,22 @@ defmodule ApertureWeb.RunsLive do
     </div>
     """
   end
+
+  defp tally(runs),
+    do:
+      runs
+      |> Enum.frequencies_by(& &1.status)
+      |> Enum.sort()
+      |> Enum.map_join(", ", fn {s, n} -> "#{n} #{s}" end)
+
+  defp counts(batch),
+    do:
+      batch
+      |> Jobs.batch_counts()
+      |> Enum.sort()
+      |> Enum.map_join(", ", fn {s, n} -> "#{n} #{s}" end)
+
+  defp value_names([run | _]), do: run |> Jobs.values() |> Map.keys() |> Enum.sort()
+  defp value_names([]), do: []
+  defp columns(batch), do: String.split(batch.columns, ",", trim: true)
 end

@@ -252,10 +252,29 @@ of its own, only words for the agent.
   with a `'` before it.
 - A run whose job asks for a result and whose agent reported none still ends as it ended; its
   page and its CSV say that nothing was reported.
-- Found while testing: the MCP library drops an argument the tool does not name, and itself
-  answers a call that lacks a required one. So the broker's own check for an unknown column is
-  never reached over MCP, and a call that lacks an argument is not in the audit log. The second
-  holds for the map's actions too, and is a gap in "every attempt is recorded".
+- Found while testing: the MCP library dropped an argument the tool does not name, and itself
+  answered a call that lacked a required one. A call that lacked an argument was therefore not
+  in the audit log, for the map's actions too: a gap in "every attempt is recorded". The schema
+  is still what the agent is shown, but the library's check of each call against it is now
+  replaced by one that passes everything, so the broker checks every call and records it. This
+  leans on a field of the library's tool record, and is to be looked at when the library changes.
+  A call to a name that is no tool at all is still answered by the library and not recorded.
+- **A list.** An operator can upload a CSV file to start a job once for each row. The header row
+  must name every field of the job, in any capitals; other columns are kept. A refusal says what
+  the header row has, and notices a file separated by semicolons or tabs. Nothing starts unless every row is
+  good: the reasons name the rows. At most 500 rows and 1 MB. The rows become ordinary runs, in
+  the queue in the list's order, each with its own outcome, approval and page.
+- A batch's page shows each row with its status and what it reported, and which run is waiting
+  for a person. An operator can stop the rows that have not finished. The batch downloads as
+  CSV: the list as it was uploaded, and beside each row its run, how it ended, the columns
+  reported, whether anything was reported, and the agent's answer. A column of the list may not
+  have a name the output adds.
+- Found while testing lists: a run could be stopped in the moment after the runner had taken it
+  and before it was marked as running. Only its record was stopped; its agent started anyway.
+  The runner now stops the run it has in hand whatever the record says, and a batch is stopped
+  last row first.
+- Not built for lists: approving a batch's commits together (each is still decided by itself);
+  starting again only the rows that failed; more than one run at a time, so a long list is slow.
 - An operator can stop a run. A queued one never starts. The running one's container is removed
   and its tokens are withdrawn.
 - When the broker starts, a run that was under way is marked failed and a queued one stopped.

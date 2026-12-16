@@ -24,9 +24,9 @@ defmodule Aperture.Application do
           # The people who may sign in. Its table is made or brought up to date at each start.
           Aperture.Repo,
           {Ecto.Migrator, repos: [Aperture.Repo], log_migrator_sql: false},
-          # The pages people use: sign-in, the control room, the people page.
           # Does the runs people start, one at a time.
           Aperture.Runner,
+          # The pages people use: sign-in, the control room, jobs, runs, the people page.
           ApertureWeb.Endpoint,
           # MCP for the contained agent, through the egress container's relay.
           Supervisor.child_spec(

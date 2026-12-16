@@ -20,6 +20,11 @@ defmodule Aperture.Integration.RunsTest do
     Application.put_env(:aperture, :hold_wait_ms, 300)
 
     on_exit(fn ->
+      # A test must not leave a run for the runner to carry on with under the next test.
+      for run <- Jobs.runs(500),
+          run.status in ~w(queued running),
+          do: Aperture.Runner.stop(run.id)
+
       for key <- ~w(agent agent_stop fake_agent_script hold_wait_ms separate_approval)a,
           do: Application.delete_env(:aperture, key)
     end)
@@ -190,15 +195,14 @@ defmodule Aperture.Integration.RunsTest do
     agent_script(fn c, prompt ->
       send(test, {:prompt, prompt, tools(c)})
 
-      # Not every column; then all of them, with a formula in one. An argument that is not one
-      # of the columns never reaches the broker: the MCP library drops what the tool does not name.
+      # Not every column; a column that is not the job's; one too long; then all of them, twice,
+      # with a formula in one.
       {:error, short} = call(c, "report", %{found: "no"})
+      {:error, extra} = call(c, "report", %{found: "no", note: "", plan: "gold"})
       {:error, long} = call(c, "report", %{found: "no", note: String.duplicate("x", 2001)})
-      {:ok, _} = call(c, "report", %{found: "no", note: "", plan: "gold"})
-      send(test, {:after_extra, Jobs.reported(Jobs.run(Jobs.reporting()))})
       {:ok, _} = call(c, "report", %{found: "no", note: "first try"})
       {:ok, _} = call(c, "report", %{found: "yes", note: "=SUM(A1:A9)"})
-      send(test, {:refusals, short, long})
+      send(test, {:refusals, short, extra, long})
       "Reported."
     end)
 
@@ -214,12 +218,9 @@ defmodule Aperture.Integration.RunsTest do
     assert_received {:prompt, prompt, tools}
     assert "report" in tools
     assert prompt =~ "call the report tool once with the result: found, note."
-    assert_received {:refusals, short, long}
-    assert_received {:after_extra, %{"found" => "no", "note" => ""} = kept}
-    refute Map.has_key?(kept, "plan")
-
-    # The MCP library answers a call that lacks an argument; the broker answers one that is too long.
-    assert short =~ "note: is required"
+    assert_received {:refusals, short, extra, long}
+    assert short =~ "note is missing or is not text"
+    assert extra == "plan is not one of the columns."
     assert long == "note is longer than 2000 characters."
 
     # The later report replaced the earlier one.
@@ -230,6 +231,8 @@ defmodule Aperture.Integration.RunsTest do
     assert page =~ "=SUM(A1:A9)"
     assert page =~ "kept as the run&#39;s result"
     assert page =~ "refused: note is longer than 2000 characters."
+    assert page =~ "refused: note is missing or is not text"
+    assert page =~ "refused: plan is not one of the columns."
 
     assert {200, file} = web_get(operator, "/runs/#{run.id}/result.csv")
     assert file =~ "topic,found,note,reported,answer\r\n"
@@ -270,6 +273,121 @@ defmodule Aperture.Integration.RunsTest do
     assert page =~ "The agent reported no result."
     assert {200, file} = web_get(operator, "/runs/#{run.id}/result.csv")
     assert file =~ ",S,,no,I forgot.\r\n"
+  end
+
+  test "a list starts a run for each row, and comes back with what each row found", %{job: job} do
+    {:ok, job} =
+      Jobs.save(
+        job,
+        %{
+          "name" => "File each",
+          "map" => job.map,
+          "instructions" => "Create a ticket with the subject {{subject}}.",
+          "fields" => "subject",
+          "results" => "ticket"
+        },
+        %{email: "a@example.com"}
+      )
+
+    # Files the ticket and reports its place in the list; the row about nothing fails on purpose.
+    agent_script(fn c, prompt ->
+      [_, subject] = Regex.run(~r/with the subject (.+)\.\n/, prompt)
+      if subject == "Nothing", do: raise("the stand-in agent gives up")
+      {:ok, %{"state" => "form"}} = call(c, "new_ticket")
+
+      {:ok, %{"state" => "ticket"}} =
+        call(c, "create_ticket", %{subject: subject, details: "D", priority: "Low"})
+
+      {:ok, _} = call(c, "report", %{ticket: "filed " <> subject})
+      "Filed."
+    end)
+
+    operator = sign_in(~w(operator))
+    list = "customer,subject\r\nAda,Printer jam\r\nBo,Nothing\r\nCy,\"Screen, cracked\"\r\n"
+    assert {:ok, batch} = Jobs.start_batch(job, "tickets.csv", list, %{email: operator.email})
+    [first, second, third] = Jobs.batch_runs(batch)
+    assert [0, 1, 2] == Enum.map([first, second, third], & &1.row)
+
+    assert %{status: "done"} = await_run(first.id, ~w(done failed))
+
+    assert %{status: "failed", result: "The run stopped unexpectedly."} =
+             await_run(second.id, ~w(done failed))
+
+    assert %{status: "done"} = await_run(third.id, ~w(done failed))
+
+    # Each row ran on a fresh session of the desk; the desk itself kept what the earlier rows did.
+    assert ["Printer jam", "Screen, cracked"] == Enum.map(Store.get().tickets, & &1.subject)
+
+    assert {200, page} = web_get(operator, "/batches/#{batch.id}")
+    assert page =~ "Batch ##{batch.id}: File each"
+    assert page =~ "3 rows: 2 done, 1 failed."
+    assert page =~ "filed Printer jam"
+    refute page =~ "Stop the rows"
+
+    assert {200, file} = web_get(operator, "/batches/#{batch.id}/result.csv")
+
+    assert file ==
+             "customer,subject,run,status,ticket,reported,answer\r\n" <>
+               "Ada,Printer jam,#{first.id},done,filed Printer jam,yes,Filed.\r\n" <>
+               "Bo,Nothing,#{second.id},failed,,no,The run stopped unexpectedly.\r\n" <>
+               "Cy,\"Screen, cracked\",#{third.id},done,\"filed Screen, cracked\",yes,Filed.\r\n"
+
+    assert {200, runs} = web_get(operator, "/runs")
+    assert runs =~ "tickets.csv"
+    assert runs =~ "(batch ##{batch.id})"
+  end
+
+  test "a run stopped just as the runner picks it up does not start its agent", %{job: job} do
+    test = self()
+
+    agent_script(fn _c, prompt ->
+      send(test, {:agent, self(), prompt})
+
+      receive do
+        :go -> "Done."
+      end
+    end)
+
+    operator = %{email: "op@example.com"}
+    {:ok, first} = Jobs.start(job, %{"subject" => "First"}, operator)
+    {:ok, second} = Jobs.start(job, %{"subject" => "Second"}, operator)
+    assert_receive {:agent, _, _}, 30_000
+
+    # Stopping the first lets the runner take the second at once; the second is stopped while
+    # its session is still starting, before it is marked as running.
+    assert :ok = Aperture.Runner.stop(first.id)
+    assert :ok = Aperture.Runner.stop(second.id)
+    refute_receive {:agent, _, _}, 6_000
+    assert %{status: "stopped"} = Jobs.run(second.id)
+    assert Jobs.running() == nil
+  end
+
+  test "what is left of a batch can be stopped", %{job: job} do
+    test = self()
+
+    agent_script(fn _c, _prompt ->
+      send(test, {:agent, self()})
+
+      receive do
+        :go -> "Done."
+      end
+    end)
+
+    operator = sign_in(~w(operator))
+    approver = sign_in(~w(approver))
+    list = "subject\nOne\nTwo\nThree\n"
+    assert {:ok, batch} = Jobs.start_batch(job, "three.csv", list, %{email: operator.email})
+    assert_receive {:agent, _agent}, 30_000
+
+    assert {200, page} = web_get(operator, "/batches/#{batch.id}")
+    assert page =~ "3 rows: 2 queued, 1 running."
+    assert page =~ "Stop the rows that have not finished"
+
+    assert {403, _} = web_post(approver, "/batches/#{batch.id}/stop", %{})
+    assert {302, _} = web_post(operator, "/batches/#{batch.id}/stop", %{})
+    assert ~w(stopped stopped stopped) == Enum.map(Jobs.batch_runs(batch), & &1.status)
+    assert Jobs.next_queued() == nil
+    assert Jobs.running() == nil
   end
 
   defp wait_held(tries \\ 300) do

@@ -18,7 +18,7 @@ defmodule Aperture.MCP do
   @impl true
   def init(_client_info, frame) do
     frame =
-      register_tool(frame, "look",
+      tool(frame, "look",
         description:
           "Read the current page (read-only): which page it is, which actions are available on it, and its accessibility tree.",
         input_schema: %{}
@@ -36,7 +36,7 @@ defmodule Aperture.MCP do
               {String.to_atom(p), {:required, :string}}
           end)
 
-        register_tool(f, name, description: action.description, input_schema: schema)
+        tool(f, name, description: action.description, input_schema: schema)
       end)
 
     frame =
@@ -45,7 +45,7 @@ defmodule Aperture.MCP do
           frame
 
         columns ->
-          register_tool(frame, "report",
+          tool(frame, "report",
             description:
               "Report the result of this task, once, when you have finished: one text for each column. Use an empty text where you found nothing. It changes nothing on the site. Reporting again replaces what you reported.",
             input_schema: Map.new(columns, &{String.to_atom(&1), {:required, :string}})
@@ -53,6 +53,15 @@ defmodule Aperture.MCP do
       end
 
     {:ok, frame}
+  end
+
+  # The schema is what the agent is shown. The library would also check each call against it, and
+  # answer a call that fails without the broker hearing of it: an attempt nobody recorded. So the
+  # library's check is replaced by one that passes everything, and the broker checks and records.
+  defp tool(frame, name, opts) do
+    frame = register_tool(frame, name, opts)
+    pass = fn args -> {:ok, args} end
+    %{frame | tools: Map.update!(frame.tools, name, &%{&1 | validate_input: pass})}
   end
 
   @impl true

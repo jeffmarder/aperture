@@ -9,6 +9,29 @@ defmodule Aperture.Integration.ShopTest do
 
   @all ~w(add_to_cart back_to_catalog look open_cart open_item)
 
+  test "a call with a missing, extra or wrongly typed argument is refused by the broker and recorded" do
+    start("test/support/fixture_shop.yaml")
+    Store.reset()
+    c = connect()
+
+    # The MCP library used to answer these itself, and the audit log never heard of them.
+    assert {:error, "name must be a non-empty string"} = call(c, "open_item")
+
+    assert %{"action" => "open_item", "args" => %{}, "refused" => "name must be" <> _} =
+             last_audit()
+
+    assert {:error, "unknown argument: colour"} =
+             call(c, "open_item", %{name: "Teapot", colour: "red"})
+
+    assert %{"action" => "open_item", "args" => %{"colour" => "red"}, "refused" => _} =
+             last_audit()
+
+    assert {:error, "name must be a non-empty string"} = call(c, "open_item", %{name: 7})
+    assert %{"action" => "open_item", "args" => %{"name" => 7}, "refused" => _} = last_audit()
+
+    assert {:ok, %{"state" => "catalog"}} = call(c, "look")
+  end
+
   test "a mapped task works; everything else is refused or does not exist" do
     start("test/support/fixture_shop.yaml")
     Store.reset()

@@ -134,6 +134,8 @@ the test suite, with a real browser; the last was run by hand.
 - **Results.** A job can name the columns of a result. The agent reports them through one tool
   that takes those columns and nothing else, and the broker writes the run out as CSV. The agent
   never writes a file.
+- **Lists.** An operator can upload a CSV file to start a job once for each row, and download the
+  list again with what each row found and how it ended.
 - An audit log of every attempt, a recording of each run, and a tool that lists a page's controls
   for whoever is writing a map.
 - Claude Code, unmodified, running in a container with only Aperture's tools, has completed a task

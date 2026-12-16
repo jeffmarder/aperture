@@ -51,6 +51,47 @@ defmodule ApertureWeb.JobsController do
     end
   end
 
+  @doc "An operator uploads a list; the job is started once for each row."
+  def batch(conn, %{"id" => id} = params) do
+    job = Jobs.get(id)
+
+    started =
+      with %Plug.Upload{path: path, filename: name} <- params["list"],
+           {:ok, text} <- File.read(path) do
+        job && Jobs.start_batch(job, name, text, conn.assigns.current_user)
+      else
+        _ -> {:error, ["Choose a CSV file to upload."]}
+      end
+
+    case started do
+      nil -> not_found(conn)
+      {:ok, batch} -> redirect(conn, to: "/batches/#{batch.id}")
+      {:error, why} -> conn |> put_flash(:error, Enum.join(why, " ")) |> redirect(to: "/jobs")
+    end
+  end
+
+  @doc "A batch as a CSV file, for anyone signed in."
+  def batch_result(conn, %{"id" => id}) do
+    with {id, ""} <- Integer.parse(id), %{} = batch <- Jobs.batch(id) do
+      conn
+      |> put_resp_content_type("text/csv")
+      |> put_resp_header("content-disposition", ~s(attachment; filename="batch-#{batch.id}.csv"))
+      |> send_resp(200, Jobs.batch_csv(batch))
+    else
+      _ -> not_found(conn)
+    end
+  end
+
+  @doc "An operator stops what is left of a batch."
+  def batch_stop(conn, %{"id" => id}) do
+    with {id, ""} <- Integer.parse(id), %{} = batch <- Jobs.batch(id) do
+      Jobs.stop_batch(batch)
+      redirect(conn, to: "/batches/#{batch.id}")
+    else
+      _ -> not_found(conn)
+    end
+  end
+
   @doc "A run as a CSV file, for anyone signed in."
   def result(conn, %{"id" => id}) do
     with {id, ""} <- Integer.parse(id), %{} = run <- Jobs.run(id) do
@@ -106,6 +147,22 @@ defmodule ApertureWeb.JobsHTML do
           {field} <input type="text" name={"values[#{field}]"} required maxlength="500" />
         </label>
         <button>Start</button>
+      </form>
+      <form
+        :if={@operator and Jobs.fields(job) != []}
+        method="post"
+        action={"/jobs/#{job.id}/batch"}
+        enctype="multipart/form-data"
+      >
+        <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+        <label>
+          Or start it once for each row of a list: a CSV file whose header row has {Enum.join(
+            Jobs.fields(job),
+            ", "
+          )}
+          <input type="file" name="list" accept=".csv,text/csv" required />
+        </label>
+        <button>Start a run for each row</button>
       </form>
     </div>
     <p :if={@author}><a href="/jobs/new">Define a job</a></p>

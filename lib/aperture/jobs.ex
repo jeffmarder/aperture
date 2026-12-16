@@ -7,7 +7,7 @@ defmodule Aperture.Jobs do
   Runs go one at a time, in the order they were started: there is one browser session.
   """
   import Ecto.Query
-  alias Aperture.Jobs.{Job, Run}
+  alias Aperture.Jobs.{Batch, Job, Run}
   alias Aperture.Repo
 
   @ident ~r/^[a-z][a-z0-9_]{0,39}$/
@@ -151,6 +151,205 @@ defmodule Aperture.Jobs do
     end
   end
 
+  # --- a list that starts a run for each row ------------------------------------------------------
+
+  @max_rows 500
+  @max_file 1_000_000
+  # Columns the output adds beside the list's own.
+  @added ~w(run status reported answer)
+
+  @doc """
+  Starts the job once for each row of a list (CSV text with a header row). The header must name
+  every field of the job; other columns are kept and come back in the output. Nothing is started
+  unless every row is good. {:ok, batch} or {:error, reasons}.
+  """
+  def start_batch(%Job{} = job, file_name, text, %{email: by}) when is_binary(text) do
+    fields = fields(job)
+
+    with :ok <-
+           if(fields == [],
+             do: {:error, ["This job has no fields, so a list has nothing to fill in."]},
+             else: :ok
+           ),
+         :ok <-
+           if(byte_size(text) > @max_file,
+             do: {:error, ["The file is larger than 1 MB."]},
+             else: :ok
+           ),
+         {:ok, [header | rows]} <- decoded(text),
+         shown = Enum.map(header, &String.trim/1),
+         # A column is a field's whatever its capitals: spreadsheets write Subject for subject.
+         header =
+           Enum.map(shown, &if(String.downcase(&1) in fields, do: String.downcase(&1), else: &1)),
+         :ok <- header_ok(header, shown, fields, results(job)),
+         :ok <- rows_ok(job, header, rows) do
+      Repo.transaction(fn ->
+        batch =
+          Repo.insert!(%Batch{
+            job_id: job.id,
+            job_name: job.name,
+            file_name: file_name |> Path.basename() |> String.slice(0, 120),
+            started_by: by,
+            header: Jason.encode!(shown),
+            rows: Jason.encode!(rows),
+            columns: job.results
+          })
+
+        for {row, index} <- Enum.with_index(rows) do
+          values = header |> Enum.zip(row) |> Map.new() |> Map.take(fields)
+          {:ok, prompt} = prompt(job, values)
+
+          Repo.insert!(%Run{
+            job_id: job.id,
+            job_name: job.name,
+            map: job.map,
+            prompt: prompt,
+            values: Jason.encode!(values),
+            started_by: by,
+            columns: job.results,
+            status: "queued",
+            batch_id: batch.id,
+            row: index
+          })
+        end
+
+        batch
+      end)
+      |> case do
+        {:ok, batch} ->
+          Aperture.Runner.poke()
+          {:ok, batch}
+
+        {:error, _} ->
+          {:error, ["The list could not be saved."]}
+      end
+    end
+  end
+
+  defp decoded(text) do
+    case Aperture.CSV.decode(text) do
+      {:ok, [_header, _ | _] = rows} -> {:ok, rows}
+      {:ok, _} -> {:error, ["The list needs a header row and at least one row under it."]}
+      {:error, why} -> {:error, [why]}
+    end
+  end
+
+  defp header_ok(header, shown, fields, results) do
+    cond do
+      "" in header ->
+        {:error, ["A column in the header row has no name."]}
+
+      (dup = Enum.find(header -- Enum.uniq(header), & &1)) != nil ->
+        {:error, ["The column #{dup} is in the header row twice."]}
+
+      (missing = fields -- header) != [] ->
+        {:error,
+         [
+           "The header row lacks: #{Enum.join(missing, ", ")}. This job needs: #{Enum.join(fields, ", ")}. " <>
+             "The header row has: #{Enum.join(shown, ", ")}." <> separator_hint(shown)
+         ]}
+
+      (clash = Enum.find(header, &(&1 in @added or &1 in results))) != nil ->
+        {:error, ["The column #{clash} has a name the output uses. Rename it in the list."]}
+
+      true ->
+        :ok
+    end
+  end
+
+  # A file separated by something else reads as one column.
+  defp separator_hint([only]) do
+    cond do
+      String.contains?(only, ";") ->
+        " It looks separated by semicolons; save it separated by commas."
+
+      String.contains?(only, "\t") ->
+        " It looks separated by tabs; save it separated by commas."
+
+      true ->
+        ""
+    end
+  end
+
+  defp separator_hint(_), do: ""
+
+  # Row numbers are the file's, where the header is row 1.
+  defp rows_ok(job, header, rows) do
+    width = length(header)
+
+    problems =
+      if length(rows) > @max_rows do
+        ["The list has #{length(rows)} rows; at most #{@max_rows} can be started at once."]
+      else
+        rows
+        |> Enum.with_index(2)
+        |> Enum.flat_map(fn {row, line} ->
+          with true <- length(row) == width,
+               {:ok, _} <- prompt(job, header |> Enum.zip(row) |> Map.new()) do
+            []
+          else
+            false -> ["Row #{line} has #{length(row)} cells; the header has #{width}."]
+            {:error, why} -> ["Row #{line}: #{why}"]
+          end
+        end)
+      end
+
+    case problems do
+      [] ->
+        :ok
+
+      _ ->
+        {:error,
+         Enum.take(problems, 10) ++
+           if(length(problems) > 10, do: ["And #{length(problems) - 10} more."], else: [])}
+    end
+  end
+
+  def batch(id), do: Repo.get(Batch, id)
+  def batches(limit \\ 20), do: Repo.all(from b in Batch, order_by: [desc: b.id], limit: ^limit)
+
+  def batch_runs(%Batch{id: id}),
+    do: Repo.all(from r in Run, where: r.batch_id == ^id, order_by: r.row)
+
+  @doc "How many of a batch's runs have each status."
+  def batch_counts(%Batch{id: id}),
+    do:
+      Repo.all(
+        from r in Run, where: r.batch_id == ^id, group_by: r.status, select: {r.status, count()}
+      )
+      |> Map.new()
+
+  @doc "Stops every run of the batch that has not ended."
+  def stop_batch(%Batch{} = batch) do
+    # Last row first, so that stopping the one under way does not start the next.
+    for run <- Enum.reverse(batch_runs(batch)),
+        run.status in ~w(queued running),
+        do: Aperture.Runner.stop(run.id)
+
+    :ok
+  end
+
+  @doc "A batch as CSV: the list as it was uploaded, with for each row its run, how it ended and what was reported."
+  def batch_csv(%Batch{} = batch) do
+    columns = String.split(batch.columns, ",", trim: true)
+    runs = Map.new(batch_runs(batch), &{&1.row, &1})
+
+    rows =
+      for {row, index} <- Enum.with_index(Jason.decode!(batch.rows)) do
+        run = runs[index]
+        reported = run && reported(run)
+
+        row ++
+          [run && run.id, run && run.status] ++
+          Enum.map(columns, &(reported && reported[&1])) ++
+          [if(reported, do: "yes", else: "no"), run && run.result]
+      end
+
+    Aperture.CSV.encode([
+      Jason.decode!(batch.header) ++ ~w(run status) ++ columns ++ ~w(reported answer) | rows
+    ])
+  end
+
   def run(id), do: Repo.get(Run, id)
   def runs(limit \\ 50), do: Repo.all(from r in Run, order_by: [desc: r.id], limit: ^limit)
   def running, do: Repo.one(from r in Run, where: r.status == "running", limit: 1)
@@ -197,7 +396,7 @@ defmodule Aperture.Jobs do
           "There is nothing to report in this run."
 
         missing = Enum.find(columns, &(not is_binary(values[&1]))) ->
-          "#{missing} is missing: give every column, with an empty text where there is nothing."
+          "#{missing} is missing or is not text: give every column, with an empty text where there is nothing."
 
         extra = Enum.find(Map.keys(values), &(&1 not in columns)) ->
           "#{extra} is not one of the columns."

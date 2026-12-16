@@ -15,6 +15,7 @@ defmodule Aperture.JobsTest do
     Aperture.TestSupport.ensure_repo()
     Aperture.TestSupport.runner_off()
     Aperture.Repo.delete_all(Run)
+    Aperture.Repo.delete_all(Aperture.Jobs.Batch)
     Aperture.Repo.delete_all(Job)
     :ok
   end
@@ -135,6 +136,88 @@ defmodule Aperture.JobsTest do
 
     [_, row, ""] = String.split(Jobs.csv(run), "\r\n")
     assert row =~ ~s(,active,"'+1 seat, paid",yes,"Done, all of it.")
+  end
+
+  test "a list starts the job once for each row, or not at all" do
+    {:ok, job} = Jobs.save(nil, Map.put(@good, "results", "ticket"), @by)
+    start = fn text -> Jobs.start_batch(job, "/tmp/some dir/list.csv", text, @by) end
+
+    assert {:error, ["The list needs a header row and at least one row under it."]} =
+             start.("subject,priority\n")
+
+    assert {:error,
+            [
+              "The header row lacks: priority. This job needs: subject, priority. The header row has: subject."
+            ]} =
+             start.("subject\nA\n")
+
+    # What the header has is said, and a file that is not separated by commas is recognised.
+    assert {:error, ["The header row lacks: subject, priority." <> rest]} =
+             start.("Subject;Priority\nA;Low\n")
+
+    assert rest =~ "The header row has: Subject;Priority. It looks separated by semicolons"
+    assert {:error, [tabs]} = start.("subject\tpriority\nA\tLow\n")
+    assert tabs =~ "It looks separated by tabs"
+
+    # A column is a field's whatever its capitals; the output keeps the header as it was written.
+    assert {:ok, capitals} = start.("Subject,PRIORITY,Customer\nJam,Low,Ada\n")
+    assert [%{} = from_capitals] = Jobs.batch_runs(capitals)
+    assert Jobs.values(from_capitals) == %{"subject" => "Jam", "priority" => "Low"}
+    assert Jobs.batch_csv(capitals) =~ "Subject,PRIORITY,Customer,run,status,"
+
+    assert {:error, ["The column subject is in the header row twice."]} =
+             start.("Subject,subject,priority\nA,B,C\n")
+
+    Aperture.Repo.delete_all(Run)
+
+    assert {:error, ["The column subject is in the header row twice."]} =
+             start.("subject,subject,priority\nA,B,C\n")
+
+    assert {:error, ["A column in the header row has no name."]} =
+             start.("subject,,priority\nA,B,C\n")
+
+    assert {:error, ["The column status has a name the output uses" <> _]} =
+             start.("subject,priority,status\nA,B,C\n")
+
+    assert {:error, ["The column ticket has a name the output uses" <> _]} =
+             start.("subject,priority,ticket\nA,B,C\n")
+
+    assert {:error, ["A quoted cell in row 2 is never closed."]} =
+             start.(~s(subject,priority\n"A,B\n))
+
+    # Every bad row is named, and no row is started.
+    assert {:error, ["Row 3: priority is needed.", "Row 4 has 3 cells; the header has 2."]} =
+             start.("subject,priority\nA,Low\nB,\nC,High,extra\n")
+
+    assert {:error, ["The list has 501 rows; at most 500 can be started at once."]} =
+             start.("subject,priority\n" <> String.duplicate("A,Low\n", 501))
+
+    assert Jobs.runs() == []
+
+    assert {:ok, batch} = start.(" subject ,customer,priority\nJam,Ada,Low\n=cmd(),Bo,High\n")
+    assert batch.file_name == "list.csv"
+    assert [one, two] = Jobs.batch_runs(batch)
+    assert {one.row, one.status, one.started_by} == {0, "queued", "author@example.com"}
+    assert Jobs.values(one) == %{"subject" => "Jam", "priority" => "Low"}
+    assert two.prompt == "Create a ticket with the subject =cmd() and High priority."
+    assert Jobs.batch_counts(batch) == %{"queued" => 2}
+
+    Jobs.mark(one, status: "done", result: "Filed.", report: ~s({"ticket":"T-1"}))
+
+    assert Jobs.batch_csv(batch) ==
+             "subject,customer,priority,run,status,ticket,reported,answer\r\n" <>
+               "Jam,Ada,Low,#{one.id},done,T-1,yes,Filed.\r\n" <>
+               "'=cmd(),Bo,High,#{two.id},queued,,no,\r\n"
+
+    {:ok, plain} =
+      Jobs.save(
+        nil,
+        %{"name" => "No fields", "map" => "fixture_desk.yaml", "instructions" => "Look."},
+        @by
+      )
+
+    assert {:error, ["This job has no fields" <> _]} =
+             Jobs.start_batch(plain, "l.csv", "a\nb\n", @by)
   end
 
   test "a run that was under way when the broker stopped is marked as not finished" do

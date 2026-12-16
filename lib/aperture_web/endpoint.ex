@@ -16,7 +16,8 @@ defmodule ApertureWeb.Endpoint do
     only: ~w(phoenix_live_view.min.js)
   )
 
-  plug Plug.Parsers, parsers: [:urlencoded], pass: ["*/*"]
+  # Multipart is for the lists operators upload; the limit is a little over the 1 MB a list may be.
+  plug Plug.Parsers, parsers: [:urlencoded, :multipart], pass: ["*/*"], length: 1_200_000
   plug Plug.Head
   plug :session
   plug ApertureWeb.Router

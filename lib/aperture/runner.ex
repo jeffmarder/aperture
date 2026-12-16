@@ -56,6 +56,14 @@ defmodule Aperture.Runner do
     run = Jobs.run(run_id)
 
     cond do
+      # The run in hand first, whatever its record says: it is still "queued" for a moment after
+      # the runner has taken it, and stopping only the record would let its agent start.
+      (run && state.run == run.id) and run.status in ~w(queued running) ->
+        Jobs.mark(run, status: "stopped", result: "Stopped by a person.", finished_at: Jobs.now())
+        Process.exit(state.pid, :kill)
+        stop_agent(state.container)
+        {:reply, :ok, state}
+
       run && run.status == "queued" ->
         Jobs.mark(run,
           status: "stopped",
@@ -63,12 +71,6 @@ defmodule Aperture.Runner do
           finished_at: Jobs.now()
         )
 
-        {:reply, :ok, state}
-
-      run && state.run == run.id ->
-        Jobs.mark(run, status: "stopped", result: "Stopped by a person.", finished_at: Jobs.now())
-        Process.exit(state.pid, :kill)
-        stop_agent(state.container)
         {:reply, :ok, state}
 
       true ->

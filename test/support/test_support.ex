@@ -211,7 +211,9 @@ defmodule Aperture.TestSupport do
 
   @doc "Adds a person with these roles. Returns {email, password}."
   def person(roles) do
-    email = "#{Enum.join(roles, "-")}-#{System.unique_integer([:positive])}@example.com"
+    # The test database outlives a test run, and a counter starts again with each one.
+    tag = Base.encode16(:crypto.strong_rand_bytes(6), case: :lower)
+    email = "#{Enum.join(roles, "-")}-#{tag}@example.com"
     {:ok, _, password} = Aperture.People.add(email, roles)
     {email, password}
   end
