@@ -45,6 +45,7 @@ defmodule Aperture.Runner do
       )
     end
 
+    Jobs.reporting(nil)
     {:noreply, next(%{state | pid: nil, run: nil, container: nil})}
   end
 
@@ -100,7 +101,10 @@ defmodule Aperture.Runner do
       prompt =
         "You operate #{map.app} through the aperture tools, which are your only tools.\n\n" <>
           run.prompt <>
+          report_request(Jobs.columns(run)) <>
           "\n\nFinish with a short account of what you did, and of anything you could not do."
+
+      Jobs.reporting(run.id)
 
       {exit, out} = agent().(prompt, name: container, max_turns: 30, timeout: 600_000)
       File.mkdir_p!(Path.dirname(Jobs.transcript_path(run)))
@@ -117,6 +121,13 @@ defmodule Aperture.Runner do
         Jobs.mark(run, status: "failed", result: why, finished_at: Jobs.now())
     end
   end
+
+  defp report_request([]), do: ""
+
+  defp report_request(columns),
+    do:
+      "\n\nWhen you have finished, call the report tool once with the result: " <>
+        Enum.join(columns, ", ") <> ". Give every one; use an empty text where you found nothing."
 
   defp wait_for_decision do
     if Session.held() do

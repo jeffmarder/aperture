@@ -172,6 +172,106 @@ defmodule Aperture.Integration.RunsTest do
     assert %{status: "done", result: "Nothing to do."} = await_run(ok.id, ~w(done failed))
   end
 
+  test "a job with result columns gives the agent a report tool, and the run keeps what it reports" do
+    author = sign_in(~w(author))
+    test = self()
+
+    {302, _} =
+      web_post(author, "/jobs", %{
+        name: "Look up a ticket",
+        map: "fixture_desk.yaml",
+        instructions: "Find the ticket about {{topic}}.",
+        fields: "topic",
+        results: "found, note"
+      })
+
+    job = Enum.find(Jobs.list(), &(&1.name == "Look up a ticket"))
+
+    agent_script(fn c, prompt ->
+      send(test, {:prompt, prompt, tools(c)})
+
+      # Not every column; then all of them, with a formula in one. An argument that is not one
+      # of the columns never reaches the broker: the MCP library drops what the tool does not name.
+      {:error, short} = call(c, "report", %{found: "no"})
+      {:error, long} = call(c, "report", %{found: "no", note: String.duplicate("x", 2001)})
+      {:ok, _} = call(c, "report", %{found: "no", note: "", plan: "gold"})
+      send(test, {:after_extra, Jobs.reported(Jobs.run(Jobs.reporting()))})
+      {:ok, _} = call(c, "report", %{found: "no", note: "first try"})
+      {:ok, _} = call(c, "report", %{found: "yes", note: "=SUM(A1:A9)"})
+      send(test, {:refusals, short, long})
+      "Reported."
+    end)
+
+    operator = sign_in(~w(operator))
+
+    assert {302, _} =
+             web_post(operator, "/jobs/#{job.id}/start", %{"values[topic]" => "printers"})
+
+    run = Enum.find(Jobs.runs(), &(&1.job_id == job.id))
+    run = await_run(run.id, ~w(done failed))
+    assert run.status == "done"
+
+    assert_received {:prompt, prompt, tools}
+    assert "report" in tools
+    assert prompt =~ "call the report tool once with the result: found, note."
+    assert_received {:refusals, short, long}
+    assert_received {:after_extra, %{"found" => "no", "note" => ""} = kept}
+    refute Map.has_key?(kept, "plan")
+
+    # The MCP library answers a call that lacks an argument; the broker answers one that is too long.
+    assert short =~ "note: is required"
+    assert long == "note is longer than 2000 characters."
+
+    # The later report replaced the earlier one.
+    assert Jobs.reported(run) == %{"found" => "yes", "note" => "=SUM(A1:A9)"}
+
+    assert {200, page} = web_get(operator, "/runs/#{run.id}")
+    assert page =~ "<th>found</th>"
+    assert page =~ "=SUM(A1:A9)"
+    assert page =~ "kept as the run&#39;s result"
+    assert page =~ "refused: note is longer than 2000 characters."
+
+    assert {200, file} = web_get(operator, "/runs/#{run.id}/result.csv")
+    assert file =~ "topic,found,note,reported,answer\r\n"
+    assert file =~ ",printers,yes,'=SUM(A1:A9),yes,Reported.\r\n"
+
+    # Outside a run there is nothing to report to: the tool is not there, and a call is refused.
+    c = connect()
+    refute "report" in tools(c)
+    assert {:error, _} = call(c, "report", %{found: "x", note: "y"})
+    assert Jobs.reported(Jobs.run(run.id)) == %{"found" => "yes", "note" => "=SUM(A1:A9)"}
+  end
+
+  test "a run whose agent reports nothing says so", %{job: job} do
+    {:ok, with_results} =
+      Jobs.save(
+        job,
+        %{
+          "name" => job.name,
+          "map" => job.map,
+          "instructions" => job.instructions,
+          "fields" => job.fields,
+          "results" => "outcome"
+        },
+        %{email: "a@example.com"}
+      )
+
+    agent_script(fn c, _prompt ->
+      # This run's job has columns, so the tool is there; the agent does not use it.
+      true = "report" in tools(c)
+      "I forgot."
+    end)
+
+    operator = sign_in(~w(operator))
+    {:ok, run} = Jobs.start(with_results, %{"subject" => "S"}, %{email: operator.email})
+    run = await_run(run.id, ~w(done failed))
+    assert Jobs.reported(run) == nil
+    assert {200, page} = web_get(operator, "/runs/#{run.id}")
+    assert page =~ "The agent reported no result."
+    assert {200, file} = web_get(operator, "/runs/#{run.id}/result.csv")
+    assert file =~ ",S,,no,I forgot.\r\n"
+  end
+
   defp wait_held(tries \\ 300) do
     held =
       try do

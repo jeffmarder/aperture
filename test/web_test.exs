@@ -97,7 +97,8 @@ defmodule ApertureWeb.WebTest do
       name: "File a ticket",
       map: "fixture_desk.yaml",
       instructions: "Create a ticket with the subject {{subject}}.",
-      fields: "subject"
+      fields: "subject",
+      results: "ticket_number"
     }
 
     assert response(post(operator, "/jobs", job), 403) =~ "Only an author can do that."
@@ -141,6 +142,21 @@ defmodule ApertureWeb.WebTest do
     refute shown =~ "Stop this run"
     assert html_response(get(operator, "/runs/#{run.id}"), 200) =~ "Stop this run"
     assert html_response(get(author, "/runs/999999"), 200) =~ "There is no such run."
+
+    # The job says what it reports; the run says nothing was reported yet, and downloads as CSV.
+    assert page =~ "Reports: ticket_number"
+    assert shown =~ "Not reported yet."
+    assert redirected_to(get(build_conn(), "/runs/#{run.id}/result.csv")) == "/sign-in"
+    file = get(author, "/runs/#{run.id}/result.csv")
+    assert Plug.Conn.get_resp_header(file, "content-type") == ["text/csv; charset=utf-8"]
+
+    assert Plug.Conn.get_resp_header(file, "content-disposition") == [
+             ~s(attachment; filename="run-#{run.id}.csv")
+           ]
+
+    assert response(file, 200) =~ "subject,ticket_number,reported,answer\r\n"
+    assert response(file, 200) =~ ",Printer jam,,no,"
+    assert response(get(author, "/runs/999999/result.csv"), 404)
   end
 
   test "a session ends when its person is turned off or gets a new password" do

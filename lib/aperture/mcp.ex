@@ -4,6 +4,9 @@ defmodule Aperture.MCP do
   changes: the session refuses (and audits) a call the current page does not expose. Anything not
   in the map is not a tool at all.
 
+  One tool is not from the map: `report`, present when the agent is doing a run of a job that
+  asks for a result. It takes that job's columns and touches nothing on the site.
+
   The list used to follow the page state. Claude Code picked the change up a step late, and in the
   container most runs failed for it (docs/spikes/stack3.md).
   """
@@ -36,11 +39,31 @@ defmodule Aperture.MCP do
         register_tool(f, name, description: action.description, input_schema: schema)
       end)
 
+    frame =
+      case Aperture.Jobs.report_columns() do
+        [] ->
+          frame
+
+        columns ->
+          register_tool(frame, "report",
+            description:
+              "Report the result of this task, once, when you have finished: one text for each column. Use an empty text where you found nothing. It changes nothing on the site. Reporting again replaces what you reported.",
+            input_schema: Map.new(columns, &{String.to_atom(&1), {:required, :string}})
+          )
+      end
+
     {:ok, frame}
   end
 
   @impl true
   def handle_tool_call("look", _args, frame), do: {:reply, reply(Session.look()), frame}
+
+  def handle_tool_call("report", args, frame) do
+    case Aperture.Jobs.report(args) do
+      :ok -> {:reply, reply(%{reported: true}), frame}
+      {:error, why} -> {:reply, Response.error(Response.tool(), why), frame}
+    end
+  end
 
   def handle_tool_call(name, args, frame) do
     case Session.perform(name, args) do

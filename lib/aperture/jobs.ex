@@ -36,12 +36,20 @@ defmodule Aperture.Jobs do
   def list, do: Repo.all(from j in Job, order_by: j.name)
   def get(id), do: Repo.get(Job, id)
   def fields(%Job{fields: fields}), do: String.split(fields, ",", trim: true)
+  def results(%Job{results: results}), do: String.split(results, ",", trim: true)
 
-  @doc "Adds a job, or changes one. `attrs` has name, map, instructions and fields (names separated by commas or spaces)."
+  @doc """
+  Adds a job, or changes one. `attrs` has name, map, instructions, fields and results (names
+  separated by commas or spaces). The results are the columns of what the agent reports.
+  """
   def save(job, attrs, %{email: by}) do
     name = attrs |> Map.get("name", "") |> String.trim()
     instructions = attrs |> Map.get("instructions", "") |> String.trim()
     fields = attrs |> Map.get("fields", "") |> String.split(~r/[,\s]+/, trim: true) |> Enum.uniq()
+
+    results =
+      attrs |> Map.get("results", "") |> String.split(~r/[,\s]+/, trim: true) |> Enum.uniq()
+
     used = @placeholder |> Regex.scan(instructions) |> Enum.map(&List.last/1) |> Enum.uniq()
     map = Map.get(attrs, "map", "")
 
@@ -68,6 +76,15 @@ defmodule Aperture.Jobs do
         unused = Enum.find(fields, &(&1 not in used)) ->
           "The field #{unused} is not used in the instructions: write {{#{unused}}} where its value goes."
 
+        length(results) > @max_fields ->
+          "A job can have at most #{@max_fields} result columns."
+
+        bad = Enum.find(results, &(not Regex.match?(@ident, &1))) ->
+          "#{inspect(bad)} is not a column name: use lowercase letters, digits and _."
+
+        both = Enum.find(results, &(&1 in fields)) ->
+          "#{both} is both a field and a result column: give them different names."
+
         true ->
           nil
       end
@@ -80,7 +97,8 @@ defmodule Aperture.Jobs do
         name: name,
         map: map,
         instructions: instructions,
-        fields: Enum.join(fields, ",")
+        fields: Enum.join(fields, ","),
+        results: Enum.join(results, ",")
       )
       |> Ecto.Changeset.unique_constraint(:name)
       |> Repo.insert_or_update()
@@ -124,6 +142,7 @@ defmodule Aperture.Jobs do
           prompt: prompt,
           values: Jason.encode!(Map.take(values, fields(job))),
           started_by: by,
+          columns: job.results,
           status: "queued"
         })
 
@@ -140,6 +159,82 @@ defmodule Aperture.Jobs do
     do: Repo.one(from r in Run, where: r.status == "queued", order_by: r.id, limit: 1)
 
   def values(%Run{values: json}), do: Jason.decode!(json)
+
+  def columns(%Run{columns: columns}), do: String.split(columns, ",", trim: true)
+
+  @doc "What the agent reported for a run: a map of column to text, or nil if it reported nothing."
+  def reported(%Run{report: nil}), do: nil
+  def reported(%Run{report: json}), do: Jason.decode!(json)
+
+  # --- the result the agent reports --------------------------------------------------------------
+
+  @max_report 2000
+
+  @doc "The run whose agent is at work now, for the `report` tool: set by the runner, nil otherwise."
+  def reporting, do: :persistent_term.get({Aperture, :reporting}, nil)
+  def reporting(run_id), do: :persistent_term.put({Aperture, :reporting}, run_id)
+
+  @doc "The columns the agent at work now is to report, or [] when there is nothing to report."
+  def report_columns do
+    with id when not is_nil(id) <- reporting(),
+         %Run{} = run <- run(id),
+         do: columns(run),
+         else: (_ -> [])
+  end
+
+  @doc """
+  Takes what the agent reports: one text value for each of the run's columns and nothing else.
+  A later report replaces an earlier one. The session writes the attempt to the audit log.
+  """
+  def report(values) when is_map(values) do
+    values = Map.new(values, fn {k, v} -> {to_string(k), v} end)
+    run = reporting() && run(reporting())
+    columns = if run, do: columns(run), else: []
+
+    problem =
+      cond do
+        columns == [] ->
+          "There is nothing to report in this run."
+
+        missing = Enum.find(columns, &(not is_binary(values[&1]))) ->
+          "#{missing} is missing: give every column, with an empty text where there is nothing."
+
+        extra = Enum.find(Map.keys(values), &(&1 not in columns)) ->
+          "#{extra} is not one of the columns."
+
+        long = Enum.find(columns, &(String.length(values[&1]) > @max_report)) ->
+          "#{long} is longer than #{@max_report} characters."
+
+        true ->
+          nil
+      end
+
+    Aperture.Session.reported(values, problem)
+
+    if problem do
+      {:error, problem}
+    else
+      mark(run, report: Jason.encode!(values))
+      :ok
+    end
+  end
+
+  @doc "A run as CSV: a header row and one row. Who, when, how it ended, its values, what was reported."
+  def csv(%Run{} = run) do
+    given = values(run)
+    fields = Map.keys(given) |> Enum.sort()
+    columns = columns(run)
+    reported = reported(run)
+
+    Aperture.CSV.encode([
+      ~w(run job status started_by started_at finished_at) ++
+        fields ++ columns ++ ~w(reported answer),
+      [run.id, run.job_name, run.status, run.started_by, run.started_at, run.finished_at] ++
+        Enum.map(fields, &given[&1]) ++
+        Enum.map(columns, &(reported && reported[&1])) ++
+        [if(reported, do: "yes", else: "no"), run.result]
+    ])
+  end
 
   @doc "Records how a run stands now."
   def mark(%Run{} = run, changes),

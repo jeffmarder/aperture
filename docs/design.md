@@ -239,6 +239,23 @@ of its own, only words for the agent.
 - A run's page shows the browser live, the held action and the audit entries while it runs, and
   afterwards the audit entries, the agent's answer and the calls from the agent's own output.
   The audit entries are the broker's record; the agent's output is its own account.
+- **A result.** A job can name the columns of a result (for example `status`, `last_invoice`).
+  During a run of such a job the agent has one more tool, `report`, whose arguments are exactly
+  those columns, each a text of at most 2000 characters. It is the one tool that is not from the
+  map. It reaches nothing on the site: the broker keeps the values with the run and writes the
+  attempt to the audit log. A later report replaces an earlier one. Outside such a run the tool
+  is not listed and a call to it is refused.
+- The agent never writes a file. The broker writes a run as CSV: who started it, when, how it
+  ended, the values given, the columns reported, whether anything was reported, and the agent's
+  answer. What was reported came from a site by way of an agent, so a cell that a spreadsheet
+  would take for a formula (starting with `=`, `+`, `-`, `@`, a tab or a return) is written
+  with a `'` before it.
+- A run whose job asks for a result and whose agent reported none still ends as it ended; its
+  page and its CSV say that nothing was reported.
+- Found while testing: the MCP library drops an argument the tool does not name, and itself
+  answers a call that lacks a required one. So the broker's own check for an unknown column is
+  never reached over MCP, and a call that lacks an argument is not in the audit log. The second
+  holds for the map's actions too, and is a gap in "every attempt is recorded".
 - An operator can stop a run. A queued one never starts. The running one's container is removed
   and its tokens are withdrawn.
 - When the broker starts, a run that was under way is marked failed and a queued one stopped.
@@ -259,7 +276,8 @@ of its own, only words for the agent.
   it. A broker now refuses to start while that socket answers.
 - Checked by running: the tests drive the pages and the runner with a stand-in for the agent
   that connects over MCP. Runs with Claude Code in the container were started by hand, from a
-  script and from the page, and one was stopped.
+  script and from the page, and one was stopped. In one of them the job asked for a result:
+  the agent searched, called `report` once, and the CSV held what it reported.
 
 ## What the spike showed
 

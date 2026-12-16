@@ -65,7 +65,8 @@ Don't leave `mix run --no-halt` running: stop what you start.
 - **The broker decides, the driver acts.** No policy in the driver. The agent never holds a browser
   handle, a credential or a session cookie.
 - **The map is the whole surface.** Every action in it is a tool on every page; the broker refuses
-  one the current page does not expose. The map format never gains an escape hatch (a selector, a
+  one the current page does not expose. The one tool outside the map is `report`: during a run of
+  a job that asks for a result it takes that job's columns, and it reaches nothing on the site. The map format never gains an escape hatch (a selector, a
   script, a free URL). A map that does not validate stops the broker.
 - **Fail closed.** A page that matches no known state exposes nothing. An action whose element is
   missing or ambiguous is refused, never guessed.

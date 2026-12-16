@@ -40,6 +40,10 @@ defmodule Aperture.Session do
     :ok
   end
 
+  @doc "Writes the agent's report of a job's result to the audit log: the values, and why they were refused if they were."
+  def reported(values, problem),
+    do: GenServer.call(__MODULE__, {:reported, values, problem}, 60_000)
+
   @doc "The run's id, the page's state and address, and where its frames are (nil without a screencast)."
   def info, do: GenServer.call(__MODULE__, :info, 60_000)
 
@@ -102,6 +106,16 @@ defmodule Aperture.Session do
 
   @impl true
   def handle_call(:page_state, _from, s), do: {:reply, s.page_state, s}
+
+  # Not an action on the site: nothing is sent to the driver.
+  def handle_call({:reported, values, problem}, _from, s) do
+    audit(
+      %{action: "report", args: stringify(values), from: s.page_state, report: true}
+      |> put_if(problem, :refused, problem)
+    )
+
+    {:reply, :ok, s}
+  end
 
   def handle_call(:info, _from, s) do
     info = %{

@@ -131,6 +131,9 @@ the test suite, with a real browser; the last was run by hand.
 - **Jobs.** An author writes a job: a map, instructions for the agent, and the fields to fill in.
   An operator starts it from a page, and watches the run: the browser live, each call, the action
   waiting for approval, and the agent's answer at the end. Runs go one at a time.
+- **Results.** A job can name the columns of a result. The agent reports them through one tool
+  that takes those columns and nothing else, and the broker writes the run out as CSV. The agent
+  never writes a file.
 - An audit log of every attempt, a recording of each run, and a tool that lists a page's controls
   for whoever is writing a map.
 - Claude Code, unmodified, running in a container with only Aperture's tools, has completed a task

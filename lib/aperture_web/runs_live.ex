@@ -111,6 +111,22 @@ defmodule ApertureWeb.RunsLive do
       <summary>What the agent was asked</summary>
       <pre>{@run.prompt}</pre>
     </details>
+    <div :if={Jobs.columns(@run) != []}>
+      <h2>Result</h2>
+      <table :if={report = Jobs.reported(@run)}>
+        <tr :for={column <- Jobs.columns(@run)}>
+          <th>{column}</th>
+          <td>{report[column]}</td>
+        </tr>
+      </table>
+      <p :if={!Jobs.reported(@run) and @run.status in ~w(queued running)}>Not reported yet.</p>
+      <p :if={!Jobs.reported(@run) and @run.status not in ~w(queued running)} class="bad">
+        The agent reported no result.
+      </p>
+    </div>
+    <p :if={@run.status not in ~w(queued running)}>
+      <a href={"/runs/#{@run.id}/result.csv"}>Download this run as CSV</a>
+    </p>
     <div :if={@run.result}>
       <h2>{if @run.status == "done", do: "The agent's answer", else: "How it ended"}</h2>
       <pre>{@run.result}</pre>

@@ -56,6 +56,7 @@ defmodule ApertureWeb.Router do
     get "/frame", ControlController, :frame
 
     get "/jobs", JobsController, :index
+    get "/runs/:id/result.csv", JobsController, :result
 
     live_session :signed_in, on_mount: ApertureWeb.Auth do
       live "/", ControlRoomLive

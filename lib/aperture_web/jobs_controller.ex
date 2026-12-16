@@ -24,7 +24,7 @@ defmodule ApertureWeb.JobsController do
         form(
           conn,
           job,
-          Map.new(Map.take(job, [:name, :map, :instructions, :fields]), fn {k, v} ->
+          Map.new(Map.take(job, [:name, :map, :instructions, :fields, :results]), fn {k, v} ->
             {to_string(k), v}
           end)
         )
@@ -48,6 +48,18 @@ defmodule ApertureWeb.JobsController do
     else
       nil -> not_found(conn)
       {:error, why} -> conn |> put_flash(:error, why) |> redirect(to: "/jobs")
+    end
+  end
+
+  @doc "A run as a CSV file, for anyone signed in."
+  def result(conn, %{"id" => id}) do
+    with {id, ""} <- Integer.parse(id), %{} = run <- Jobs.run(id) do
+      conn
+      |> put_resp_content_type("text/csv")
+      |> put_resp_header("content-disposition", ~s(attachment; filename="run-#{run.id}.csv"))
+      |> send_resp(200, Jobs.csv(run))
+    else
+      _ -> not_found(conn)
     end
   end
 
@@ -87,6 +99,7 @@ defmodule ApertureWeb.JobsHTML do
       <h2>{job.name}</h2>
       <p>On <code>{job.map}</code>. <a :if={@author} href={"/jobs/#{job.id}/edit"}>Change</a></p>
       <pre>{job.instructions}</pre>
+      <p :if={Jobs.results(job) != []}>Reports: {Enum.join(Jobs.results(job), ", ")}</p>
       <form :if={@operator} method="post" action={"/jobs/#{job.id}/start"}>
         <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
         <label :for={field <- Jobs.fields(job)}>
@@ -129,6 +142,10 @@ defmodule ApertureWeb.JobsHTML do
       <label>
         Fields the person starting the job fills in (names, separated by commas)
         <input type="text" name="fields" value={@values["fields"]} />
+      </label>
+      <label>
+        Columns of the result the agent reports, if the job has one (names, separated by commas)
+        <input type="text" name="results" value={@values["results"]} />
       </label>
       <button>Save</button>
     </form>

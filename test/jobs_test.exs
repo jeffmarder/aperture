@@ -94,6 +94,49 @@ defmodule Aperture.JobsTest do
     assert tricky.prompt == "Create a ticket with the subject {{priority}} and Low priority."
   end
 
+  test "a job can name the columns of a result, apart from its fields" do
+    with_results = Map.put(@good, "results", "status, last_invoice")
+    assert {:ok, job} = Jobs.save(nil, with_results, @by)
+    assert Jobs.results(job) == ~w(status last_invoice)
+
+    bad = fn results ->
+      Jobs.save(nil, %{with_results | "results" => results, "name" => "B"}, @by)
+    end
+
+    assert {:error, ~s("Last-Invoice" is not a column name) <> _} = bad.("Last-Invoice")
+    assert {:error, "subject is both a field and a result column" <> _} = bad.("status subject")
+
+    assert {:error, "A job can have at most 10 result columns."} =
+             bad.(Enum.map_join(1..11, ",", &"c#{&1}"))
+
+    # A run keeps the columns its job had when it was started.
+    {:ok, run} = Jobs.start(job, %{"subject" => "S", "priority" => "Low"}, @by)
+    {:ok, _} = Jobs.save(job, %{with_results | "results" => "other"}, @by)
+    assert Jobs.columns(Jobs.run(run.id)) == ~w(status last_invoice)
+    assert Jobs.reported(run) == nil
+  end
+
+  test "a run as CSV has its values, what was reported, and no live formulas" do
+    {:ok, job} = Jobs.save(nil, Map.put(@good, "results", "status,note"), @by)
+    {:ok, run} = Jobs.start(job, %{"subject" => "=cmd()", "priority" => "Low"}, @by)
+    [header, row, ""] = String.split(Jobs.csv(run), "\r\n")
+
+    assert header ==
+             "run,job,status,started_by,started_at,finished_at,priority,subject,status,note,reported,answer"
+
+    assert row == "#{run.id},File a ticket,queued,author@example.com,,,Low,'=cmd(),,,no,"
+
+    run =
+      Jobs.mark(run,
+        status: "done",
+        result: "Done, all of it.",
+        report: ~s({"status":"active","note":"+1 seat, paid"})
+      )
+
+    [_, row, ""] = String.split(Jobs.csv(run), "\r\n")
+    assert row =~ ~s(,active,"'+1 seat, paid",yes,"Done, all of it.")
+  end
+
   test "a run that was under way when the broker stopped is marked as not finished" do
     {:ok, job} = Jobs.save(nil, @good, @by)
     {:ok, run} = Jobs.start(job, %{"subject" => "S", "priority" => "Low"}, @by)
