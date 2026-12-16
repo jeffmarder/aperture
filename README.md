@@ -152,7 +152,11 @@ Not done yet:
 - **Sites that need a person to sign in** (multi-factor, CAPTCHAs). The intent is that a person
   clears those and the broker keeps the session. Aperture will not try to get around a site's own
   security.
-- **File uploads**, and recording a map by demonstration.
+- **File uploads.**
+- **Recording a map** is at a first version: `mix aperture.record URL` opens a browser, notes
+  what the author clicks, types into and chooses from, and writes a draft map. The draft is for
+  a person to finish. There is no page for it yet, and nothing checks a map against a site that
+  has since changed.
 
 [docs/design.md](docs/design.md) has the design, what was measured, and what failed along the way.
 

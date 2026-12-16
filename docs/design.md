@@ -315,6 +315,38 @@ of its own, only words for the agent.
   script and from the page, and one was stopped. In one of them the job asked for a result:
   the agent searched, called `report` once, and the CSV held what it reported.
 
+**Recording a map (built, first version; command line only).** A map's author runs
+`mix aperture.record URL`. A browser window opens on the page. Each thing the author clicks,
+types into or chooses from is noted the way a map finds things: by role and accessible name, or
+by exact visible text where the element has no role. Closing the window writes a draft map.
+
+- How a click is noted: a script in the page stops the click, the recorder reads the element
+  from outside while it is still there, checks that its role and name match exactly one element
+  on the page, and then makes the click again as a real one. Without the stop, a click that
+  leaves the page has gone before the element can be read.
+- What is typed is never noted, only which field. A field becomes an action with one parameter;
+  a dropdown becomes an action whose parameter is one of the options it had.
+- The draft has a state for each address visited (matched whole and literally), an action for
+  each distinct thing done, on every page it was done on, and where each click led. It never
+  marks anything as a commit, and says at its top that the author must.
+- What cannot be in a map is left out and listed at the end with the reason: two elements with
+  one name, an element with neither a name nor text of its own, a role the format does not act
+  on, a frame with no title, a page on another origin.
+- The draft validates whenever anything usable was recorded. The tests record a walk through
+  the fixture shop, take the order button out as an author would, load the draft as the
+  broker's map and drive it over MCP.
+- The recorder is for the author and runs on their word, like `recon`. The agent has nothing
+  like it. A draft holds a site's own words and is not committed for a site that is not ours.
+- Found while building: started through `mix`, the recorder did nothing and exited cleanly. The
+  build reaches the script through a link, and its test for "run as a command" compared the
+  link's path with the file's. It compares the real paths now.
+- Not built: a page for it (it is a command an author runs on their own machine); joining
+  steps into one action; telling pages at one address apart by what is on them (`has`);
+  suggesting `name_matches` beyond a comment; recording a calendar or a dismissal; signing in
+  first with the broker's credential; a check of an existing map against the site as it is now.
+- Not run: the window itself. The tests and the trial of the command used a headless browser
+  and ended the recording with a signal, not by closing a window.
+
 ## What the spike showed
 
 2026-12-15. The spike's code became the application at the repository root;
@@ -400,8 +432,8 @@ the banner.
 ## Open
 
 - The map format beyond what the fixtures needed (see above for what is not covered), and how maps
-  are authored. `mix aperture.recon URL` prints a page's roles and names for the author; recording
-  a person doing the task is not started.
+  are authored. `mix aperture.recon URL` prints a page's roles and names for the author, and
+  `mix aperture.record URL` writes a draft from what the author does (first version, above).
 - More than one browser session, and a session identity separate from MCP's.
 - The loopback MCP port has no sign-in.
 - The licence is the GNU AGPL, version 3. One dependency, `anubis_mcp`, is LGPL-3.0.

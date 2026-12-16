@@ -48,9 +48,11 @@ bin/build-images         # the contained agent's images (rootless podman)
 mix run -e 'Aperture.Demo.contained()'   # Claude Code in the container on the shop; needs .env
 mix run -e 'Aperture.Demo.desk()'        # the same on the ticket desk (also portal, members)
 mix aperture.recon URL   # for a map's author: a page's roles and names
+mix aperture.record URL  # for a map's author: a browser that notes what you do and writes a draft map
 mix aperture.replay      # a playable file from the newest run's frames
 mix aperture.user EMAIL admin,approver   # add someone who may sign in (the first admin); prints a password once
 (cd priv/driver && node fields.test.mjs)   # the login-field heuristics
+(cd priv/driver && node record.test.mjs)   # the recorder's note-taking, in a headless browser
 MIX_ENV=prod mix compile --warnings-as-errors   # catches lib/ depending on test/support
 mix hex.audit
 ```
