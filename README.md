@@ -175,6 +175,14 @@ bin/build-images
 mix run -e 'Aperture.Demo.desk()'   # creates a ticket, then asks to delete it: you approve or refuse
 ```
 
+## Licence
+
+Copyright (C) 2026 Jeff Marder.
+
+Aperture is free software under the [GNU Affero General Public License, version 3](LICENSE). You
+may use, change and share it. If you distribute a changed version, or let others use one over a
+network, you must offer them its source under the same licence. It comes with no warranty.
+
 ## Background
 
 Aperture is one arrangement of existing ideas: object-capability security, accessibility-tree
